@@ -12,7 +12,7 @@ The first is which Laravel dispatcher the adapter uses. The application's global
 
 The second is where a handler gets data that the use case holds but the event does not: the audit actor, the message metadata at intake, and the operator's note at refusal. TM-012A decides that events keep only domain facts, so the operator's note does not become part of `OrderRefused`.
 
-TM-012A answers the second question. The implementation of TM-012A in PR #57 answers the first, and the project owner chose the name and location of the context in that PR.
+TM-012A answers the second question. The implementation of TM-012A in PR #57 answers the first.
 
 ## Decision
 
@@ -23,7 +23,7 @@ Each dispatch carries an `AuditContext` from `Application/Audit/`, with the audi
 ## Alternatives considered
 
 - The global dispatcher with `Event::listen()`. It is Laravel's usual listener registration, but framework and wildcard listeners would receive domain events, and a test that fakes the framework's events would silently drop the audit records and signal outcome messages.
-- Queued listeners. They would run after the transaction, so an audit record or outbox entry could be lost or arrive without its aggregate change. The architecture forbids them for local reactions.
+- Queued listeners. They would run outside the command's transaction, so an audit record or outbox entry could be lost or arrive without its aggregate change. The architecture forbids them for local reactions.
 - Calling the handlers directly from the use cases. Every new path that ends a trade signal or changes an order would have to remember each reaction, which is what TM-012A removes.
 - Adding the actor and the extra values to the domain events. The events would carry transport metadata and command data that are not domain facts.
 
