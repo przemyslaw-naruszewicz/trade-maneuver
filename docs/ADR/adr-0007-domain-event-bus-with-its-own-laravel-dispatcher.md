@@ -18,7 +18,7 @@ TM-012A answers the second question. The implementation of TM-012A in PR #57 ans
 
 `LaravelDomainEventBus` dispatches through an `Illuminate\Events\Dispatcher` instance of its own, which `TradingServiceProvider` creates as a singleton. The provider registers every handler in `boot()` from one map, `DOMAIN_EVENT_HANDLERS`, in the order the bus calls them. The adapter dispatches each event by its class name with the event and the context as the payload, because Laravel passes an event object to its listeners alone.
 
-Each dispatch carries an `AuditContext` from `Application/Audit/`, with the audit actor and the extra audit values of the use case. Named constructors set the actor format: `analytics-application:<id>`, `operator:<id>`, and `trade-maneuver`. The context holds nothing else.
+Each dispatch carries an `AuditContext` from `Application/Audit/`, with the audit actor and the extra audit values of the use case. Named constructors set the actor format: `analytics-application:<id>`, `operator:<id>`, and `trade-maneuver`. The public constructor takes an actor as given, such as the actor that the command to create an investment configuration carries. The context holds nothing else.
 
 ## Alternatives considered
 
@@ -27,8 +27,10 @@ Each dispatch carries an `AuditContext` from `Application/Audit/`, with the audi
 - Calling the handlers directly from the use cases. Every new path that ends a trade signal or changes an order would have to remember each reaction, which is what TM-012A removes.
 - Adding the actor and the extra values to the domain events. The events would carry transport metadata and command data that are not domain facts.
 
-## Consequences
+## Consequences and trade-offs
 
-- One map in `TradingServiceProvider` lists every reaction to a domain event. A listener registered anywhere else, including on the global dispatcher, never receives one.
+- `DOMAIN_EVENT_HANDLERS` in `TradingServiceProvider` is the only place that registers reactions to domain events. A listener on the global dispatcher never receives one.
 - Tests that fake Laravel's events still run the domain event handlers.
+- Laravel's event tooling does not see domain events: `Event::assertDispatched()` cannot assert them, and `php artisan event:list` does not list their handlers. Tests check the handlers' effects instead, such as audit records, outbox entries, and log entries.
+- A use case no longer shows its reactions to the events it dispatches. The handler map and the location `Application/{Aggregate}/DomainEventHandler/` make them findable.
 - A handler that needs a value its event lacks gets it through `AuditContext` only if it is an audit value. Correlation and causation identifiers need their own decision and do not go into this context.
