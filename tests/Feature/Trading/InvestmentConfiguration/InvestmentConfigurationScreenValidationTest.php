@@ -89,7 +89,7 @@ final class InvestmentConfigurationScreenValidationTest extends TestCase
     public static function analyticsApplicationsOutsideTheRegistry(): iterable
     {
         yield 'an unknown analytics application' => [['demo-unknown']];
-        yield 'an invalid identifier' => [['Not an identifier!']];
+        yield 'an empty identifier' => [['']];
         yield 'a value that is not text' => [[7]];
     }
 
@@ -111,11 +111,11 @@ final class InvestmentConfigurationScreenValidationTest extends TestCase
 
     public function test_the_screen_offers_the_registry_and_the_authorized_analytics_applications_once_each_in_identifier_order(): void
     {
-        DB::table('trading_investment_configurations')->update(['authorized_analytics_applications' => json_encode(['demo-analytics-2', 'demo-a-retired'])]);
+        DB::table('trading_investment_configurations')->update(['authorized_analytics_applications' => json_encode(['demo-b-retired', 'demo-analytics', 'demo-a-retired'])]);
 
         $screen = Livewire::actingAs($this->operatorModel())->test(EditInvestmentConfiguration::class);
 
-        $this->assertSame(['demo-a-retired', 'demo-analytics', 'demo-analytics-2'], $screen->viewData('analyticsApplications'));
+        $this->assertSame(['demo-a-retired', 'demo-analytics', 'demo-analytics-2', 'demo-b-retired'], $screen->viewData('analyticsApplications'));
     }
 
     public function test_after_a_save_the_screen_shows_the_saved_version_so_that_its_next_save_succeeds(): void
