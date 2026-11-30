@@ -10,7 +10,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidLimitPriceToleranceException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidOrderAmountException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\OrderAmountCurrencyMismatchException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
@@ -63,6 +65,45 @@ final class InvestmentConfigurationEditTest extends TestCase
         $this->assertRejected(
             InvalidLimitPriceToleranceException::class,
             fn () => $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage($percentage)),
+            $investmentConfiguration,
+        );
+    }
+
+    public function test_an_edit_accepts_an_order_amount_of_0_01_eur(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+
+        $this->edit($investmentConfiguration, orderAmount: OrderAmount::of('0.01', 'EUR'));
+
+        $orderAmount = $investmentConfiguration->state()->orderAmount;
+        $this->assertSame('0.01', $orderAmount->amount());
+        $this->assertSame('EUR', $orderAmount->currency()->getCurrencyCode());
+    }
+
+    /**
+     * @return iterable<string, array{class-string<InvestmentConfigurationException>, Closure(): OrderAmount}>
+     */
+    public static function rejectedOrderAmounts(): iterable
+    {
+        yield 'zero' => [InvalidOrderAmountException::class, static fn (): OrderAmount => OrderAmount::of('0.00', 'EUR')];
+        yield 'a negative amount' => [InvalidOrderAmountException::class, static fn (): OrderAmount => OrderAmount::of('-0.01', 'EUR')];
+        yield 'another currency' => [OrderAmountCurrencyMismatchException::class, static fn (): OrderAmount => OrderAmount::of('200.00', 'USD')];
+        yield 'three decimal places' => [InvalidOrderAmountException::class, static fn (): OrderAmount => OrderAmount::of('200.001', 'EUR')];
+    }
+
+    /**
+     * @param  class-string<InvestmentConfigurationException>  $exception
+     * @param  Closure(): OrderAmount  $orderAmount
+     */
+    #[DataProvider('rejectedOrderAmounts')]
+    public function test_an_edit_rejects_an_order_amount_that_is_not_greater_than_zero_in_eur_with_two_decimal_places_and_changes_nothing(string $exception, Closure $orderAmount): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $investmentConfiguration->releaseEvents();
+
+        $this->assertRejected(
+            $exception,
+            fn () => $this->edit($investmentConfiguration, orderAmount: $orderAmount(), tolerance: LimitPriceTolerance::fromPercentage('2.00')),
             $investmentConfiguration,
         );
     }
