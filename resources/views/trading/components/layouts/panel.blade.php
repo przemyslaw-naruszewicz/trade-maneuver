@@ -12,6 +12,7 @@
                     Orders
                     <livewire:trading.orders-awaiting-approval-count />
                 </a>
+                <a class="nav-link" href="{{ route('panel.investment-configuration') }}" @if (request()->routeIs('panel.investment-configuration')) aria-current="page" @endif>Investment configuration</a>
             </nav>
             <div class="mt-auto flex flex-col items-start gap-1">
                 <button class="btn btn-quiet" type="button" data-theme-toggle>Switch theme</button>
