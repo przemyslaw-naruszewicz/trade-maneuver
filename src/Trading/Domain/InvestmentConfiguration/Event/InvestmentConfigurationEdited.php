@@ -10,6 +10,9 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentC
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceTolerance;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 
+/**
+ * The operator edited an investment configuration, with the previous and the new value of each editable setting.
+ */
 final readonly class InvestmentConfigurationEdited
 {
     public function __construct(
@@ -25,16 +28,16 @@ final readonly class InvestmentConfigurationEdited
 
     public function orderAmountChanged(): bool
     {
-        return false;
+        return ! $this->orderAmount->isEqualTo($this->previousOrderAmount);
     }
 
     public function limitPriceToleranceChanged(): bool
     {
-        return false;
+        return ! $this->limitPriceTolerance->isEqualTo($this->previousLimitPriceTolerance);
     }
 
     public function authorizedAnalyticsApplicationsChanged(): bool
     {
-        return false;
+        return ! $this->authorizedAnalyticsApplications->isEqualTo($this->previousAuthorizedAnalyticsApplications);
     }
 }

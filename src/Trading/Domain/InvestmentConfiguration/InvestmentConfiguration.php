@@ -7,7 +7,9 @@ namespace TradeManeuver\Trading\Domain\InvestmentConfiguration;
 use DateTimeImmutable;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Dto\InvestmentConfigurationStateDto;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\OrderAmountCurrencyMismatchException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAccount;
@@ -21,7 +23,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettin
 
 final class InvestmentConfiguration
 {
-    /** @var list<InvestmentConfigurationCreated> */
+    /** @var list<InvestmentConfigurationCreated|InvestmentConfigurationEdited> */
     private array $recordedEvents = [];
 
     private function __construct(
@@ -112,6 +114,15 @@ final class InvestmentConfiguration
         return $this->authorizedAnalyticsApplications->includes($analyticsApplication);
     }
 
+    /**
+     * Edits what the operator may change: the order amount, the limit price tolerance, and the authorized analytics
+     * applications, which must all be in the registry. The reference, the currency, and the brokerage account never
+     * change. An edit that changes a value records one event with the previous and the new values; orders keep their
+     * settings snapshot, so the edit applies only to trade signals evaluated afterwards.
+     *
+     * @throws OrderAmountCurrencyMismatchException
+     * @throws UnknownAnalyticsApplicationException
+     */
     public function edit(
         OrderAmount $orderAmount,
         LimitPriceTolerance $limitPriceTolerance,
@@ -121,9 +132,25 @@ final class InvestmentConfiguration
     ): void {
         $this->assertOrderAmountInCurrency($orderAmount);
         $registry->assertIncludesAll($authorizedAnalyticsApplications);
+
+        $edited = new InvestmentConfigurationEdited(
+            $this->id,
+            $this->orderAmount,
+            $orderAmount,
+            $this->limitPriceTolerance,
+            $limitPriceTolerance,
+            $this->authorizedAnalyticsApplications,
+            $authorizedAnalyticsApplications,
+            $editedAt,
+        );
+        if (! $edited->orderAmountChanged() && ! $edited->limitPriceToleranceChanged() && ! $edited->authorizedAnalyticsApplicationsChanged()) {
+            return;
+        }
+
         $this->orderAmount = $orderAmount;
         $this->limitPriceTolerance = $limitPriceTolerance;
         $this->authorizedAnalyticsApplications = $authorizedAnalyticsApplications;
+        $this->recordedEvents[] = $edited;
     }
 
     public function state(): InvestmentConfigurationStateDto
@@ -153,11 +180,11 @@ final class InvestmentConfiguration
     }
 
     /**
-     * Only creation records an event, so a mutant that keeps just the first event is equivalent.
+     * Each operation records at most one event, so a mutant that keeps just the first event is equivalent.
      *
      * @infection-ignore-all
      *
-     * @return list<InvestmentConfigurationCreated>
+     * @return list<InvestmentConfigurationCreated|InvestmentConfigurationEdited>
      */
     public function releaseEvents(): array
     {
