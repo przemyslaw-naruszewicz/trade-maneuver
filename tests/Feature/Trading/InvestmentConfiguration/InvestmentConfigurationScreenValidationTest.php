@@ -55,6 +55,7 @@ final class InvestmentConfigurationScreenValidationTest extends TestCase
         $this->assertSame(self::OUT_OF_RANGE, $screen->errors()->first('limitPriceTolerance'));
         $screen->assertSeeHtml('<p class="field-error" id="order-amount-error">'.self::NOT_GREATER_THAN_ZERO.'</p>');
         $screen->assertSeeHtml('<p class="field-error" id="limit-price-tolerance-error">'.self::OUT_OF_RANGE.'</p>');
+        $screen->assertSet('orderAmount', '0.00')->assertSet('limitPriceTolerance', '7.50');
         $this->assertNothingSaved();
     }
 
@@ -70,6 +71,7 @@ final class InvestmentConfigurationScreenValidationTest extends TestCase
         yield 'a tolerance below 0 %' => ['200.00', '-0.01', 'limitPriceTolerance', self::OUT_OF_RANGE];
         yield 'a tolerance with three decimal places' => ['200.00', '1.505', 'limitPriceTolerance', self::PERCENTAGE_FORMAT];
         yield 'a tolerance that is not a number' => ['200.00', 'half', 'limitPriceTolerance', self::PERCENTAGE_FORMAT];
+        yield 'an empty tolerance' => ['200.00', '', 'limitPriceTolerance', self::PERCENTAGE_FORMAT];
     }
 
     #[DataProvider('invalidInput')]
@@ -81,15 +83,53 @@ final class InvestmentConfigurationScreenValidationTest extends TestCase
         $this->assertNothingSaved();
     }
 
-    public function test_an_analytics_application_outside_the_registry_shows_an_error_and_saves_nothing(): void
+    /**
+     * @return iterable<string, array{list<mixed>}>
+     */
+    public static function analyticsApplicationsOutsideTheRegistry(): iterable
+    {
+        yield 'an unknown analytics application' => [['demo-unknown']];
+        yield 'an invalid identifier' => [['Not an identifier!']];
+        yield 'a value that is not text' => [[7]];
+    }
+
+    /**
+     * @param  list<mixed>  $authorizedAnalyticsApplications
+     */
+    #[DataProvider('analyticsApplicationsOutsideTheRegistry')]
+    public function test_an_analytics_application_outside_the_registry_shows_an_error_and_saves_nothing(array $authorizedAnalyticsApplications): void
     {
         $screen = Livewire::actingAs($this->operatorModel())
             ->test(EditInvestmentConfiguration::class)
-            ->set('authorizedAnalyticsApplications', ['demo-unknown'])
+            ->set('authorizedAnalyticsApplications', $authorizedAnalyticsApplications)
             ->call('save');
 
         $this->assertSame(['authorizedAnalyticsApplications' => ['Choose analytics applications from the list.']], $screen->errors()->toArray());
+        $screen->assertSet('authorizedAnalyticsApplications', $authorizedAnalyticsApplications);
         $this->assertNothingSaved();
+    }
+
+    public function test_the_screen_offers_the_registry_and_the_authorized_analytics_applications_once_each_in_identifier_order(): void
+    {
+        DB::table('trading_investment_configurations')->update(['authorized_analytics_applications' => json_encode(['demo-analytics-2', 'demo-a-retired'])]);
+
+        $screen = Livewire::actingAs($this->operatorModel())->test(EditInvestmentConfiguration::class);
+
+        $this->assertSame(['demo-a-retired', 'demo-analytics', 'demo-analytics-2'], $screen->viewData('analyticsApplications'));
+    }
+
+    public function test_after_a_save_the_screen_shows_the_saved_version_so_that_its_next_save_succeeds(): void
+    {
+        $screen = Livewire::actingAs($this->operatorModel())->test(EditInvestmentConfiguration::class);
+
+        $screen->set('orderAmount', '250')->call('save')->assertHasNoErrors();
+        $screen->assertSet('version', 2)->assertSet('orderAmount', '250.00');
+        $screen->set('limitPriceTolerance', '2.00')->call('save')->assertHasNoErrors()->assertSet('notice', null);
+
+        $investmentConfiguration = DB::table('trading_investment_configurations')->sole();
+        $this->assertSame('250.00', $investmentConfiguration->order_amount);
+        $this->assertSame('2.00', $investmentConfiguration->limit_price_tolerance);
+        $this->assertSame(3, $investmentConfiguration->version);
     }
 
     public function test_a_save_after_another_save_shows_that_the_investment_configuration_changed_and_saves_nothing(): void
@@ -102,6 +142,7 @@ final class InvestmentConfigurationScreenValidationTest extends TestCase
 
         $second->assertSeeHtml('This investment configuration changed after you opened it, so nothing was saved. Reload to see the current values.');
         $second->assertSeeHtml('href="'.route('panel.investment-configuration').'"');
+        $second->assertSet('limitPriceTolerance', '2.00')->assertSet('version', 1);
         $investmentConfiguration = DB::table('trading_investment_configurations')->sole();
         $this->assertSame('250.00', $investmentConfiguration->order_amount);
         $this->assertSame('1.50', $investmentConfiguration->limit_price_tolerance);

@@ -7,10 +7,12 @@ namespace Tests\Feature\Trading\InvestmentConfiguration;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\Exception\InvalidInvestmentConfigurationEditException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 
 /**
@@ -48,6 +50,29 @@ final class EditInvestmentConfigurationAuditTest extends TestCase
             ['field' => 'limitPriceTolerance', 'previousValue' => '1.50', 'value' => '2.00'],
             ['field' => 'authorizedAnalyticsApplications', 'previousValue' => ['demo-analytics'], 'value' => ['demo-analytics', 'demo-analytics-2']],
         ], $this->editedRecordValues());
+    }
+
+    public function test_an_edit_is_logged(): void
+    {
+        $log = Log::spy();
+
+        $this->edit('250.00', '1.50', ['demo-analytics']);
+
+        $log->shouldHaveReceived('info', ['The operator edited the investment configuration.', ['investmentConfigurationId' => InvestmentConfigurationBuilder::ID]])->once();
+    }
+
+    public function test_an_edit_with_invalid_settings_names_them_and_is_not_audited(): void
+    {
+        try {
+            $this->edit('0.00', '7.50', ['demo-analytics']);
+            $this->fail('The edit was expected to be refused.');
+        } catch (InvalidInvestmentConfigurationEditException $invalid) {
+            $this->assertSame('The edit of the investment configuration has invalid settings, so nothing changed.', $invalid->getMessage());
+            $this->assertNotNull($invalid->orderAmount);
+            $this->assertNotNull($invalid->limitPriceTolerance);
+        }
+
+        $this->assertSame([], $this->editedRecordValues());
     }
 
     public function test_only_the_changed_setting_is_audited(): void
