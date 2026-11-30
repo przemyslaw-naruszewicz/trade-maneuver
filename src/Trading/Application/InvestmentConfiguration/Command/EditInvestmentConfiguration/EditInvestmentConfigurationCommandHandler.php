@@ -6,9 +6,17 @@ namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Command\Edit
 
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Audit\AuditContext;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\Exception\InvalidInvestmentConfigurationEditException;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidAnalyticsApplicationIdException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidLimitPriceToleranceException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidOrderAmountException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationChangedConcurrentlyException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
@@ -31,21 +39,57 @@ final readonly class EditInvestmentConfigurationCommandHandler
         private TransactionManagerInterface $transactionManager,
     ) {}
 
+    /**
+     * @throws InvalidInvestmentConfigurationEditException
+     * @throws InvalidAnalyticsApplicationIdException
+     * @throws UnknownAnalyticsApplicationException
+     * @throws InvestmentConfigurationChangedConcurrentlyException when another edit saved after the command's version
+     * @throws InvestmentConfigurationDoesNotExistException
+     */
     public function handle(EditInvestmentConfigurationCommand $command): void
     {
         $id = new InvestmentConfigurationId($command->investmentConfigurationId);
         $context = AuditContext::ofOperator(new OperatorId($command->operatorId));
-        $tolerance = LimitPriceTolerance::fromPercentage($command->limitPriceTolerance);
         $authorized = $this->authorizedAnalyticsApplications($command->authorizedAnalyticsApplications);
         $registry = $this->analyticsApplicationRegistry->known();
 
-        $this->transactionManager->transactional(function () use ($id, $command, $tolerance, $authorized, $registry, $context): void {
+        $this->transactionManager->transactional(function () use ($id, $command, $authorized, $registry, $context): void {
             $investmentConfiguration = $this->investmentConfigurations->getAtVersion($id, $command->version);
-            $orderAmount = OrderAmount::of($command->orderAmount, $investmentConfiguration->currency()->code());
+            [$orderAmount, $tolerance] = $this->orderSettingsOf($command, $investmentConfiguration);
             $investmentConfiguration->edit($orderAmount, $tolerance, $authorized, $registry, $this->clock->now());
             $this->investmentConfigurations->save($investmentConfiguration);
             $this->domainEvents->dispatch($context, ...$investmentConfiguration->releaseEvents());
         });
+    }
+
+    /**
+     * The order amount, in the investment configuration's currency, and the limit price tolerance of the command.
+     *
+     * @return array{OrderAmount, LimitPriceTolerance}
+     *
+     * @throws InvalidInvestmentConfigurationEditException with each of the two that is invalid
+     */
+    private function orderSettingsOf(EditInvestmentConfigurationCommand $command, InvestmentConfiguration $investmentConfiguration): array
+    {
+        $orderAmount = null;
+        $invalidOrderAmount = null;
+        try {
+            $orderAmount = OrderAmount::of($command->orderAmount, $investmentConfiguration->currency()->code());
+        } catch (InvalidOrderAmountException $invalid) {
+            $invalidOrderAmount = $invalid;
+        }
+        $tolerance = null;
+        $invalidTolerance = null;
+        try {
+            $tolerance = LimitPriceTolerance::fromPercentage($command->limitPriceTolerance);
+        } catch (InvalidLimitPriceToleranceException $invalid) {
+            $invalidTolerance = $invalid;
+        }
+        if ($orderAmount === null || $tolerance === null) {
+            throw new InvalidInvestmentConfigurationEditException($invalidOrderAmount, $invalidTolerance);
+        }
+
+        return [$orderAmount, $tolerance];
     }
 
     /**
