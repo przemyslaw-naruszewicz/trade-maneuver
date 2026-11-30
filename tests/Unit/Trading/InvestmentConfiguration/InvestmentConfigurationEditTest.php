@@ -13,6 +13,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidLimitP
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidOrderAmountException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\OrderAmountCurrencyMismatchException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
@@ -104,6 +105,42 @@ final class InvestmentConfigurationEditTest extends TestCase
         $this->assertRejected(
             $exception,
             fn () => $this->edit($investmentConfiguration, orderAmount: $orderAmount(), tolerance: LimitPriceTolerance::fromPercentage('2.00')),
+            $investmentConfiguration,
+        );
+    }
+
+    public function test_an_edit_accepts_analytics_applications_from_the_registry(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+
+        $this->edit($investmentConfiguration, authorized: AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics-2')));
+
+        $this->assertSame(['demo-analytics-2'], $investmentConfiguration->state()->authorizedAnalyticsApplications->identifiers());
+        $this->assertTrue($investmentConfiguration->authorizes(new AnalyticsApplicationId('demo-analytics-2')));
+        $this->assertFalse($investmentConfiguration->authorizes(new AnalyticsApplicationId('demo-analytics')));
+    }
+
+    public function test_an_edit_accepts_no_authorized_analytics_application(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+
+        $this->edit($investmentConfiguration, authorized: AuthorizedAnalyticsApplications::of());
+
+        $this->assertSame([], $investmentConfiguration->state()->authorizedAnalyticsApplications->identifiers());
+    }
+
+    public function test_an_edit_rejects_an_analytics_application_outside_the_registry_and_changes_nothing(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $investmentConfiguration->releaseEvents();
+
+        $this->assertRejected(
+            UnknownAnalyticsApplicationException::class,
+            fn () => $this->edit(
+                $investmentConfiguration,
+                orderAmount: OrderAmount::of('250.00', 'EUR'),
+                authorized: AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-unknown')),
+            ),
             $investmentConfiguration,
         );
     }
