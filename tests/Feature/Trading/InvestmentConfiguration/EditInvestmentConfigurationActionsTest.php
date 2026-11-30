@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Trading\InvestmentConfiguration;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -12,6 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Tests\Feature\Trading\Operator\Support\LivewireComponentRoots;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
 use Tests\Feature\Trading\Operator\Support\RenderedPanelPages;
+use Tests\Feature\Trading\Operator\Support\RequestForgeryPreventedInTests;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\TestCase;
 
@@ -60,6 +62,42 @@ final class EditInvestmentConfigurationActionsTest extends TestCase
             ['operator:'.$this->operatorModel()->id],
             DB::table('trading_audit_records')->where('action', 'edited')->distinct()->pluck('actor')->all(),
         );
+    }
+
+    public function test_the_save_action_refuses_a_request_without_an_authenticated_operator(): void
+    {
+        $snapshot = $this->screenSnapshot();
+        $this->app->make('auth')->guard()->logout();
+
+        $this->sendSave($snapshot, self::EDIT)->assertUnauthorized();
+
+        $this->assertNothingSaved();
+    }
+
+    public function test_the_save_action_refuses_a_request_without_the_session_csrf_token(): void
+    {
+        $snapshot = $this->screenSnapshot();
+        $this->app->bind(PreventRequestForgery::class, RequestForgeryPreventedInTests::class);
+
+        $this->sendSave($snapshot, self::EDIT, token: null)->assertStatus(419);
+        $this->sendSave($snapshot, self::EDIT, token: 'not-the-session-token')->assertStatus(419);
+        $this->assertNothingSaved();
+
+        $this->sendSave($snapshot, self::EDIT)->assertOk();
+        $this->assertSame('250.00', DB::table('trading_investment_configurations')->value('order_amount'));
+    }
+
+    public function test_the_screen_is_available_only_to_the_authenticated_operator(): void
+    {
+        $this->get(route('panel.investment-configuration'))->assertRedirect(route('login'));
+    }
+
+    private function assertNothingSaved(): void
+    {
+        $investmentConfiguration = DB::table('trading_investment_configurations')->sole();
+        $this->assertSame('200.00', $investmentConfiguration->order_amount);
+        $this->assertSame(1, $investmentConfiguration->version);
+        $this->assertSame(0, DB::table('trading_audit_records')->where('action', 'edited')->count());
     }
 
     private function screenSnapshot(): string
