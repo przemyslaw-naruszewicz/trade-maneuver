@@ -40,7 +40,7 @@ final readonly class EditInvestmentConfigurationCommandHandler
         $registry = $this->analyticsApplicationRegistry->known();
 
         $this->transactionManager->transactional(function () use ($id, $command, $tolerance, $authorized, $registry, $context): void {
-            $investmentConfiguration = $this->investmentConfigurations->get($id);
+            $investmentConfiguration = $this->investmentConfigurations->getAtVersion($id, $command->version);
             $orderAmount = OrderAmount::of($command->orderAmount, $investmentConfiguration->currency()->code());
             $investmentConfiguration->edit($orderAmount, $tolerance, $authorized, $registry, $this->clock->now());
             $this->investmentConfigurations->save($investmentConfiguration);

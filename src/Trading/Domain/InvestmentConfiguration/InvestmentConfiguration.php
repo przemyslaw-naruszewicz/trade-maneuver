@@ -34,6 +34,7 @@ final class InvestmentConfiguration
         private OrderAmount $orderAmount,
         private LimitPriceTolerance $limitPriceTolerance,
         private AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
+        private readonly int $version,
     ) {
         $this->assertOrderAmountInCurrency($orderAmount);
     }
@@ -55,6 +56,7 @@ final class InvestmentConfiguration
             $orderAmount,
             $limitPriceTolerance,
             $authorizedAnalyticsApplications,
+            1,
         );
         $configuration->recordedEvents[] = new InvestmentConfigurationCreated(
             $id,
@@ -82,6 +84,7 @@ final class InvestmentConfiguration
             $state->orderAmount,
             $state->limitPriceTolerance,
             $state->authorizedAnalyticsApplications,
+            $state->version,
         );
     }
 
@@ -162,6 +165,7 @@ final class InvestmentConfiguration
             $this->orderAmount,
             $this->limitPriceTolerance,
             $this->authorizedAnalyticsApplications,
+            $this->version,
         );
     }
 

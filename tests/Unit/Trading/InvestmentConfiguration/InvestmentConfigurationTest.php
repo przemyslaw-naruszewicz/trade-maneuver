@@ -86,6 +86,7 @@ final class InvestmentConfigurationTest extends TestCase
                 OrderAmount::of('200.00', 'USD'),
                 LimitPriceTolerance::fromPercentage('1.50'),
                 AuthorizedAnalyticsApplications::of(),
+                1,
             ),
         );
     }

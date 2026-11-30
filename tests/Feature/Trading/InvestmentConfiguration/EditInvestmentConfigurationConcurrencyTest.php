@@ -44,7 +44,7 @@ final class EditInvestmentConfigurationConcurrencyTest extends TestCase
         while (DB::transactionLevel() > 0) {
             DB::rollBack();
         }
-        DB::unprepared('TRUNCATE trading_investment_configurations, trading_audit_records');
+        DB::unprepared('TRUNCATE trading_orders, trading_trade_signal_evaluation_steps, trading_trade_signals, trading_investment_configurations, trading_audit_records');
 
         parent::tearDown();
     }

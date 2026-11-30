@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $order_amount
  * @property string $limit_price_tolerance
  * @property list<string> $authorized_analytics_applications
+ * @property int $version
  */
 final class InvestmentConfigurationModel extends Model
 {
