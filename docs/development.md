@@ -85,7 +85,7 @@ vulnerabilities:
 The development environment stays as it is:
 
 - `e2e-node` keeps `node_modules` in the named volume `e2e_node_modules` and its npm cache in `storage/framework/cache/npm`, so the development Vite server keeps the working tree's `node_modules`. The build writes `public/build`, as `make build` does.
-- `e2e-app` sets the test `APP_KEY`, its own database, `APP_CONFIG_CACHE` in `/tmp`, database sessions and cache, the `sync` queue, and `TRADING_ANALYTICS_APPLICATIONS` with `demo-analytics`, whose trade signals the order seeder creates, whatever `.env` says. `APP_VITE_HOT_FILE` points Laravel's Vite hot file at a path that does not exist, so it serves the production build even while the development Vite server runs and `public/hot` exists.
+- `e2e-app` sets the test `APP_KEY`, its own database, `APP_CONFIG_CACHE` in `/tmp`, database sessions and cache, the `sync` queue, and `TRADING_ANALYTICS_APPLICATIONS` with `demo-analytics`, whose trade signals the order seeder creates, and `demo-analytics-2`, which the investment configuration screen offers, whatever `.env` says. `APP_VITE_HOT_FILE` points Laravel's Vite hot file at a path that does not exist, so it serves the production build even while the development Vite server runs and `public/hot` exists.
 - `bin/e2e` names the e2e services in each `docker compose` call, so it neither recreates nor removes the development services.
 
 Reports go to `storage/quality/playwright/`: the HTML report in `report/`, traces and failure screenshots in `test-results/`, and the expected images of the mockup comparisons in `snapshots/`. Each run clears the directory.
