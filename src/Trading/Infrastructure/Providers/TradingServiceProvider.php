@@ -73,6 +73,7 @@ use TradeManeuver\Trading\Ui\ConsoleCommands\CreateOperatorCommand;
 use TradeManeuver\Trading\Ui\ConsoleCommands\EnrolOperatorTotpCommand;
 use TradeManeuver\Trading\Ui\ConsoleCommands\ResetOperatorPasswordCommand;
 use TradeManeuver\Trading\Ui\Http\Web\OperatorLoginThrottle;
+use TradeManeuver\Trading\Ui\Livewire\EditInvestmentConfiguration;
 use TradeManeuver\Trading\Ui\Livewire\Orders;
 use TradeManeuver\Trading\Ui\Livewire\OrdersAwaitingApprovalCount;
 use TradeManeuver\Trading\Ui\Livewire\Start;
@@ -177,6 +178,7 @@ final class TradingServiceProvider extends ServiceProvider
         Livewire::component('trading.start', Start::class);
         Livewire::component('trading.orders', Orders::class);
         Livewire::component('trading.orders-awaiting-approval-count', OrdersAwaitingApprovalCount::class);
+        Livewire::component('trading.edit-investment-configuration', EditInvestmentConfiguration::class);
         $domainEventBus = $this->app->make(LaravelDomainEventBus::class);
         foreach (self::DOMAIN_EVENT_HANDLERS as $event => $handlers) {
             foreach ($handlers as $handler) {
