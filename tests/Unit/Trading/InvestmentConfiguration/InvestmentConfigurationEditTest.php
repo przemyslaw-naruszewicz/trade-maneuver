@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidLimitPriceToleranceException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidOrderAmountException;
@@ -143,6 +144,26 @@ final class InvestmentConfigurationEditTest extends TestCase
             ),
             $investmentConfiguration,
         );
+    }
+
+    public function test_an_edit_keeps_the_reference_the_currency_and_the_brokerage_account_which_cannot_change(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+
+        $this->edit(
+            $investmentConfiguration,
+            orderAmount: OrderAmount::of('2000.00', 'EUR'),
+            tolerance: LimitPriceTolerance::fromPercentage('1.00'),
+            authorized: AuthorizedAnalyticsApplications::of(),
+        );
+
+        $state = $investmentConfiguration->state();
+        $this->assertSame('demo-investment', $state->reference->toString());
+        $this->assertSame('EUR', $state->currency->code());
+        $this->assertSame('DEMO-ACCOUNT-1', $state->brokerageAccount->identifier());
+        foreach (['id', 'reference', 'currency', 'brokerageAccount'] as $unchangeable) {
+            $this->assertTrue((new ReflectionProperty(InvestmentConfiguration::class, $unchangeable))->isReadOnly(), $unchangeable.' must not change after creation.');
+        }
     }
 
     private function edit(
