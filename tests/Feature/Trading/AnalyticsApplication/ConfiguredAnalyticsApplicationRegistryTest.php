@@ -26,6 +26,18 @@ final class ConfiguredAnalyticsApplicationRegistryTest extends TestCase
         $this->assertFalse($registry->isKnown(new AnalyticsApplicationId('demo-unknown')));
     }
 
+    public function test_the_known_analytics_applications_are_the_configured_ones_in_identifier_order(): void
+    {
+        config(['trading.analytics_applications' => [
+            ['id' => 'demo-research', 'rabbitmq_user' => 'demo-research-publisher'],
+            ['id' => 'demo-analytics', 'rabbitmq_user' => 'demo-analytics-publisher'],
+        ]]);
+
+        $known = $this->app->make(AnalyticsApplicationRegistryInterface::class)->known();
+
+        $this->assertSame(['demo-analytics', 'demo-research'], $known->identifiers());
+    }
+
     public function test_each_analytics_application_publishes_only_as_its_registered_rabbitmq_user(): void
     {
         config(['trading.analytics_applications' => [
