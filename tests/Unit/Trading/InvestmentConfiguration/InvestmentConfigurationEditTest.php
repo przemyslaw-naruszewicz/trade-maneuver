@@ -8,8 +8,10 @@ use Closure;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use ReflectionProperty;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidLimitPriceToleranceException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidOrderAmountException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationException;
@@ -164,6 +166,66 @@ final class InvestmentConfigurationEditTest extends TestCase
         foreach (['id', 'reference', 'currency', 'brokerageAccount'] as $unchangeable) {
             $this->assertTrue((new ReflectionProperty(InvestmentConfiguration::class, $unchangeable))->isReadOnly(), $unchangeable.' must not change after creation.');
         }
+    }
+
+    public function test_an_edit_records_one_investment_configuration_edited_event_with_the_previous_and_the_new_values(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $investmentConfiguration->releaseEvents();
+
+        $this->edit(
+            $investmentConfiguration,
+            orderAmount: OrderAmount::of('250.00', 'EUR'),
+            authorized: AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
+        );
+
+        $events = $investmentConfiguration->releaseEvents();
+        $this->assertCount(1, $events);
+        $event = $events[0];
+        $this->assertInstanceOf(InvestmentConfigurationEdited::class, $event);
+        $this->assertSame(InvestmentConfigurationBuilder::ID, $event->id->toString());
+        $this->assertSame('200.00', $event->previousOrderAmount->amount());
+        $this->assertSame('250.00', $event->orderAmount->amount());
+        $this->assertTrue($event->orderAmountChanged());
+        $this->assertSame('1.50', $event->previousLimitPriceTolerance->toString());
+        $this->assertSame('1.50', $event->limitPriceTolerance->toString());
+        $this->assertFalse($event->limitPriceToleranceChanged());
+        $this->assertSame(['demo-analytics'], $event->previousAuthorizedAnalyticsApplications->identifiers());
+        $this->assertSame(['demo-analytics', 'demo-analytics-2'], $event->authorizedAnalyticsApplications->identifiers());
+        $this->assertTrue($event->authorizedAnalyticsApplicationsChanged());
+        $this->assertEquals(new DateTimeImmutable(self::EDITED_AT), $event->editedAt);
+        $this->assertSame([], $investmentConfiguration->releaseEvents());
+    }
+
+    public function test_an_edit_that_changes_only_the_limit_price_tolerance_marks_only_that_change(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $investmentConfiguration->releaseEvents();
+
+        $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('1.5'));
+        $this->assertSame([], $investmentConfiguration->releaseEvents(), '1.5 % is the stored 1.50 %, so nothing changed.');
+        $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('2.00'));
+
+        $event = $investmentConfiguration->releaseEvents()[0] ?? null;
+        $this->assertInstanceOf(InvestmentConfigurationEdited::class, $event);
+        $this->assertFalse($event->orderAmountChanged());
+        $this->assertTrue($event->limitPriceToleranceChanged());
+        $this->assertFalse($event->authorizedAnalyticsApplicationsChanged());
+    }
+
+    public function test_an_edit_that_changes_nothing_records_no_event(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $investmentConfiguration->releaseEvents();
+
+        $this->edit($investmentConfiguration, orderAmount: OrderAmount::of('200', 'EUR'));
+
+        $this->assertSame([], $investmentConfiguration->releaseEvents());
+    }
+
+    public function test_the_edited_event_is_readonly(): void
+    {
+        $this->assertTrue((new ReflectionClass(InvestmentConfigurationEdited::class))->isReadOnly());
     }
 
     private function edit(
