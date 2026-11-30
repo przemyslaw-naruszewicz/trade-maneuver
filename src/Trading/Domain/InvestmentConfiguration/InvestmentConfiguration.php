@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Domain\InvestmentConfiguration;
 
+use DateTimeImmutable;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Dto\InvestmentConfigurationStateDto;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\OrderAmountCurrencyMismatchException;
@@ -13,6 +14,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAc
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\KnownAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceTolerance;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
@@ -109,6 +111,14 @@ final class InvestmentConfiguration
     {
         return $this->authorizedAnalyticsApplications->includes($analyticsApplication);
     }
+
+    public function edit(
+        OrderAmount $orderAmount,
+        LimitPriceTolerance $limitPriceTolerance,
+        AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
+        KnownAnalyticsApplications $registry,
+        DateTimeImmutable $editedAt,
+    ): void {}
 
     public function state(): InvestmentConfigurationStateDto
     {
