@@ -54,7 +54,11 @@ final class EditInvestmentConfiguration extends Component
 
     public string $limitPriceTolerance = '';
 
-    /** @var list<string> */
+    /**
+     * The client sends the checked analytics applications, so the keys need not form a list.
+     *
+     * @var array<array-key, string>
+     */
     public array $authorizedAnalyticsApplications = [];
 
     /** The message about the last save that changed nothing because of another save, if any. */

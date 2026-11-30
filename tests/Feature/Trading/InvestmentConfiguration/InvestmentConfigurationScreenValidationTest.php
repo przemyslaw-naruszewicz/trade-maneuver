@@ -6,6 +6,7 @@ namespace Tests\Feature\Trading\InvestmentConfiguration;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Component;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -107,7 +108,7 @@ final class InvestmentConfigurationScreenValidationTest extends TestCase
     }
 
     /**
-     * @return Testable<EditInvestmentConfiguration>
+     * @return Testable<Component>
      */
     private function saveWith(string $orderAmount, string $tolerance): Testable
     {
