@@ -31,7 +31,7 @@ final class InvestmentConfiguration
         private readonly BrokerageAccount $brokerageAccount,
         private OrderAmount $orderAmount,
         private LimitPriceTolerance $limitPriceTolerance,
-        private readonly AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
+        private AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
     ) {
         $this->assertOrderAmountInCurrency($orderAmount);
     }
@@ -120,8 +120,10 @@ final class InvestmentConfiguration
         DateTimeImmutable $editedAt,
     ): void {
         $this->assertOrderAmountInCurrency($orderAmount);
+        $registry->assertIncludesAll($authorizedAnalyticsApplications);
         $this->orderAmount = $orderAmount;
         $this->limitPriceTolerance = $limitPriceTolerance;
+        $this->authorizedAnalyticsApplications = $authorizedAnalyticsApplications;
     }
 
     public function state(): InvestmentConfigurationStateDto
