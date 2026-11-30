@@ -7,6 +7,7 @@ namespace TradeManeuver\Trading\Infrastructure\AnalyticsApplication;
 use InvalidArgumentException;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\KnownAnalyticsApplications;
 
 /**
  * Reads the registry from `trading.analytics_applications`; an invalid entry fails at startup of the use case.
@@ -31,6 +32,16 @@ final readonly class ConfiguredAnalyticsApplicationRegistry implements Analytics
     public function isKnown(AnalyticsApplicationId $analyticsApplication): bool
     {
         return array_key_exists($analyticsApplication->toString(), $this->rabbitMqUsers);
+    }
+
+    public function known(): KnownAnalyticsApplications
+    {
+        $analyticsApplications = [];
+        foreach (array_keys($this->rabbitMqUsers) as $identifier) {
+            $analyticsApplications[] = new AnalyticsApplicationId($identifier);
+        }
+
+        return KnownAnalyticsApplications::of(...$analyticsApplications);
     }
 
     public function publishesAs(AnalyticsApplicationId $analyticsApplication, string $publisherIdentity): bool

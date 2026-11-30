@@ -71,6 +71,20 @@ final class InvestmentConfigurationRepository implements InvestmentConfiguration
         return $this->reconstitute($model);
     }
 
+    public function save(InvestmentConfiguration $investmentConfiguration): void
+    {
+        $state = $investmentConfiguration->state();
+
+        $updated = InvestmentConfigurationModel::query()->whereKey($investmentConfiguration->id()->toString())->update([
+            'order_amount' => $state->orderAmount->amount(),
+            'limit_price_tolerance' => $state->limitPriceTolerance->toString(),
+            'authorized_analytics_applications' => json_encode($state->authorizedAnalyticsApplications->identifiers(), JSON_THROW_ON_ERROR),
+        ]);
+        if ($updated !== 1) {
+            throw InvestmentConfigurationDoesNotExistException::withId($investmentConfiguration->id());
+        }
+    }
+
     private function reconstitute(InvestmentConfigurationModel $model): InvestmentConfiguration
     {
         return InvestmentConfiguration::reconstitute(

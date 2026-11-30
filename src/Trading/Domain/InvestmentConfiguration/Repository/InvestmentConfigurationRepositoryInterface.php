@@ -29,4 +29,11 @@ interface InvestmentConfigurationRepositoryInterface
      * @throws InvestmentConfigurationDoesNotExistException
      */
     public function get(InvestmentConfigurationId $id): InvestmentConfiguration;
+
+    /**
+     * Saves an edit of a loaded investment configuration, in the caller's transaction.
+     *
+     * @throws InvestmentConfigurationDoesNotExistException
+     */
+    public function save(InvestmentConfiguration $investmentConfiguration): void;
 }
