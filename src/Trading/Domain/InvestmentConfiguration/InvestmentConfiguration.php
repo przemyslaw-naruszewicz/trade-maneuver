@@ -29,7 +29,7 @@ final class InvestmentConfiguration
         private readonly InvestmentConfigurationRef $reference,
         private readonly InvestmentConfigurationCurrency $currency,
         private readonly BrokerageAccount $brokerageAccount,
-        private readonly OrderAmount $orderAmount,
+        private OrderAmount $orderAmount,
         private LimitPriceTolerance $limitPriceTolerance,
         private readonly AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
     ) {
@@ -119,6 +119,8 @@ final class InvestmentConfiguration
         KnownAnalyticsApplications $registry,
         DateTimeImmutable $editedAt,
     ): void {
+        $this->assertOrderAmountInCurrency($orderAmount);
+        $this->orderAmount = $orderAmount;
         $this->limitPriceTolerance = $limitPriceTolerance;
     }
 
