@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Ui\Livewire;
 
+use Closure;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
@@ -54,11 +55,7 @@ final class EditInvestmentConfiguration extends Component
 
     public string $limitPriceTolerance = '';
 
-    /**
-     * The client sends the checked analytics applications, so the keys need not form a list.
-     *
-     * @var array<array-key, string>
-     */
+    /** @var list<string> */
     public array $authorizedAnalyticsApplications = [];
 
     /** The message about the last save that changed nothing because of another save, if any. */
@@ -92,7 +89,7 @@ final class EditInvestmentConfiguration extends Component
                 (string) auth()->id(),
                 $this->orderAmount,
                 $this->limitPriceTolerance,
-                array_values($this->authorizedAnalyticsApplications),
+                $this->authorizedAnalyticsApplications,
             ));
         } catch (InvalidInvestmentConfigurationEditException $invalid) {
             if ($invalid->orderAmount !== null) {
@@ -132,15 +129,19 @@ final class EditInvestmentConfiguration extends Component
     /**
      * The form of the input: the investment configuration decides whether the values are valid settings.
      *
-     * @return array<string, list<string>>
+     * @return array<string, list<string|Closure>>
      */
     private function formatRules(): array
     {
         return [
             'orderAmount' => ['required', 'regex:'.self::DECIMAL_WITH_AT_MOST_TWO_PLACES],
             'limitPriceTolerance' => ['required', 'regex:'.self::DECIMAL_WITH_AT_MOST_TWO_PLACES],
-            'authorizedAnalyticsApplications' => ['array'],
-            'authorizedAnalyticsApplications.*' => ['string'],
+            // One rule for the whole list, so that its error shows at the list of analytics applications.
+            'authorizedAnalyticsApplications' => [function (string $attribute, array $value, Closure $fail): void {
+                if (array_filter($value, fn (mixed $identifier): bool => ! is_string($identifier)) !== []) {
+                    $fail(self::UNKNOWN_ANALYTICS_APPLICATION);
+                }
+            }],
         ];
     }
 
@@ -154,8 +155,6 @@ final class EditInvestmentConfiguration extends Component
             'orderAmount.regex' => self::ORDER_AMOUNT_FORMAT,
             'limitPriceTolerance.required' => self::TOLERANCE_FORMAT,
             'limitPriceTolerance.regex' => self::TOLERANCE_FORMAT,
-            'authorizedAnalyticsApplications.array' => self::UNKNOWN_ANALYTICS_APPLICATION,
-            'authorizedAnalyticsApplications.*.string' => self::UNKNOWN_ANALYTICS_APPLICATION,
         ];
     }
 }
