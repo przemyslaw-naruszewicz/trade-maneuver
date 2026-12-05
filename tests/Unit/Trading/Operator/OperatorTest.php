@@ -7,6 +7,7 @@ namespace Tests\Unit\Trading\Operator;
 use PHPUnit\Framework\TestCase;
 use TradeManeuver\Trading\Domain\Operator\Dto\OperatorStateDto;
 use TradeManeuver\Trading\Domain\Operator\Exception\TotpCodeAlreadyUsedException;
+use TradeManeuver\Trading\Domain\Operator\Exception\TotpNotEnrolledException;
 use TradeManeuver\Trading\Domain\Operator\Operator;
 use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorEmail;
 use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorId;
@@ -38,6 +39,20 @@ final class OperatorTest extends TestCase
         $operator->changePassword(new PasswordHash('a-new-password-hash'));
 
         $this->assertSame('a-new-password-hash', $operator->state()->passwordHash->toString());
+    }
+
+    public function test_an_operator_without_totp_enrolment_refuses_a_code_and_changes_nothing(): void
+    {
+        $operator = $this->newOperator();
+        $stateBefore = $operator->state();
+
+        try {
+            $operator->acceptTotpCodeAt(new TotpTimestep(1000));
+            $this->fail('A code was accepted before TOTP enrolment.');
+        } catch (TotpNotEnrolledException $exception) {
+            $this->assertSame('A TOTP code is accepted only after TOTP enrolment.', $exception->getMessage());
+            $this->assertEquals($stateBefore, $operator->state());
+        }
     }
 
     public function test_the_first_code_after_enrolment_is_accepted_and_recorded(): void
