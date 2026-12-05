@@ -26,6 +26,8 @@ The design follows the domain events of Vaughn Vernon's *Implementing Domain-Dri
 
 Symfony Messenger is the comparison for readers who know Symfony. The bus matches a separate synchronous event bus that the command handler calls inside its Doctrine transaction. The dispatcher of its own matches a dedicated `event.bus`, the handler map matches the `#[AsMessageHandler]` registrations, and `AuditContext` matches a stamp, such as `HandlerArgumentsStamp`, that passes an extra argument to the handler. Events sent with `DispatchAfterCurrentBusStamp` would not match. Messenger registers `dispatch_after_current_bus` before `doctrine_transaction`, so those events wait until the command's handling, its transaction included, has finished, and the architecture forbids that for local reactions. The project does not use Messenger, because it is not installed, TM-005 set it aside for integration messaging, and a synchronous bus in one process needs neither its transports nor its retries. Nothing here matches Messenger's middleware chain, so each use case opens its own transaction.
 
+Note: use cases no longer open their own transactions; the command bus's middleware does ([ADR-0008](adr-0008-command-bus-with-transaction-and-domain-event-middleware.md)).
+
 ## Alternatives considered
 
 - The global dispatcher with `Event::listen()`. It is Laravel's usual listener registration, but framework and wildcard listeners would receive domain events, and a test that fakes the framework's events would silently drop the audit records and signal outcome messages.

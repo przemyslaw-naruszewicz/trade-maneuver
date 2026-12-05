@@ -177,7 +177,7 @@ Application commands and domain factories are plain PHP objects. Console command
 - Register each context provider in `bootstrap/providers.php`. Bind interfaces and configure plain PHP handlers in `register()`; register routes, migrations, commands, and listeners in `boot()`. Framework wiring may reference the context's UI classes to register them. See Laravel's [service provider lifecycle](https://laravel.com/framework/docs/13.x/providers).
 - Merge context configuration from a PHP array with `mergeConfigFrom()` in `register()`. In `boot()`, load HTTP routes with `loadRoutesFrom()`, migration directories with `loadMigrationsFrom()`, and console command classes with the provider's `commands()` method. Preserve route middleware, authentication, authorization, API versioning, and configuration/route cache compatibility when registering context resources.
 - Use native Laravel migrations with timestamped filenames and `up()`/`down()` methods instead of Doctrine-style `Version{timestamp}.php` files. Make migration filenames globally unique across contexts with a context-specific table description, and generate them with Artisan's `--path` option. Store configuration in `config.php`; do not introduce a YAML loader.
-- Register custom Livewire components explicitly when Livewire is adopted, using the installed version's supported registration mechanism. Keep Laravel queue contracts and serialization in `Infrastructure/Messaging/Jobs`. Jobs invoke plain application handlers; application commands remain independent of framework job contracts.
+- Register custom Livewire components explicitly when Livewire is adopted, using the installed version's supported registration mechanism. Keep Laravel queue contracts and serialization in `Infrastructure/Messaging/Jobs`. Jobs send commands through the command bus or call an orchestrator; they do not invoke application handlers directly. Application commands remain independent of framework job contracts.
 - Configure Deptrac for `src/`, the four layers, and individual bounded contexts. Include application-owned code remaining under the existing root namespace. Permit imports of another context's designated public integration contracts only; keep its domain internals and tables private. Allow framework dependencies in adapters and framework bootstrap code, with a separate rule for composition-root registration. Configure the rules between contexts together with the second bounded context.
 
 ### Dependency rules
@@ -204,14 +204,17 @@ PHPat also checks class shape in `src`: concrete classes are `final`, interfaces
 
 Two PHPat rules keep the reactions to [domain events](#domain-events) in their handlers:
 
-- In Trading's `Application`, only domain event handlers and `ReceiveTradeSignalCommandHandler` depend on `AuditTrailInterface` and `IntegrationEventPublisherInterface`. The intake audits the inbox facts that no aggregate records as a domain event: a duplicate delivery, a conflicting duplicate, and a message set aside.
+- In Trading's `Application`, only domain event handlers and the handlers of `SetAsideTradeSignalMessageCommand` and `ReceiveTradeSignalCommand` depend on `AuditTrailInterface` and `IntegrationEventPublisherInterface`. These two handlers audit the inbox facts that no aggregate records as a domain event: a message set aside, a duplicate delivery, and a conflicting duplicate.
 - Domain event handlers depend on no repository interface, no queue port (`Application/Port/*QueueInterface`), and no `BrokerGatewayInterface`.
 
-PHPStan, through the `spaze/phpstan-disallowed-calls` extension, enforces three rules that Deptrac and PHPat cannot:
+A third PHPat rule keeps [transactions](#aggregate-and-transaction-boundaries) in the command bus: only `CommandTransactionMiddleware`, its adapter `LaravelTransactionManager`, and `TradingServiceProvider` depend on `TransactionManagerInterface`.
+
+PHPStan, through the `spaze/phpstan-disallowed-calls` extension, enforces four rules that Deptrac and PHPat cannot:
 
 - `Domain` and `Application` call no function from an installed package.
 - Only repository implementations and tests call an aggregate's `state()` ([Persistence and Eloquent](#persistence-and-eloquent)).
 - Only repository implementations and tests call an aggregate's `fromStoredState()`.
+- Only `LaravelTransactionManager` and tests call `transaction()`, `beginTransaction()`, `commit()`, or `rollBack()` on a database connection, including through the `DB` facade.
 
 No tool detects a global function of the project called unqualified from another layer, or a call through a callable whose name PHPStan cannot determine. Reviewers check these by hand. Deptrac checks who depends on read models, not that they refuse writes; tests prove that.
 
@@ -285,7 +288,7 @@ Repositories rebuild an aggregate from its stored state with `fromStoredState()`
 Follow Vaughn Vernon's approach: model actual invariants, keep aggregates small, reference other aggregates by identity, and use eventual consistency between independent aggregates.
 
 - A state-changing command changes one business aggregate instance per transaction, under the [aggregate design rules](ddd.md#aggregate-design-following-vernon).
-- Application handlers define the use-case transaction boundary through `TransactionManagerInterface`; the infrastructure implementation uses a specific Laravel PostgreSQL connection's `transaction()` method. Repositories participate in that transaction and must not independently commit partial changes.
+- The command bus's middleware defines the transaction of each command, one transaction per command, and only the middleware uses `TransactionManagerInterface` ([ADR-0008](ADR/adr-0008-command-bus-with-transaction-and-domain-event-middleware.md)). The infrastructure implementation uses a specific Laravel PostgreSQL connection's `transaction()` method. A process that needs several transactions is an orchestrator that sends one command per step. Repositories participate in that transaction and must not independently commit partial changes.
 - Commit aggregate changes, the command/inbox processing outcome, audit records, and outbox entries on the same database connection in one transaction. These supporting records do not represent additional business aggregates. An exception must roll back all of them; using the same PostgreSQL server through different connections is not sufficient for atomicity.
 - After rollback, record terminal rejections or failed attempts in a separate transaction where an audit record is required. Persist a terminal rejection together with its deduplication outcome so that a duplicate receives the same result. Do not report rolled-back business changes as committed or mark a retryable failure as successfully processed.
 - Keep references to other aggregates as typed identifiers. Do not traverse Eloquent relationships to mutate a different aggregate in the same operation. Cross-context interactions use explicit application/integration contracts.
