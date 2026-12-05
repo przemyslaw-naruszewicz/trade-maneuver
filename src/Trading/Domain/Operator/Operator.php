@@ -6,6 +6,7 @@ namespace TradeManeuver\Trading\Domain\Operator;
 
 use TradeManeuver\Trading\Domain\Operator\Dto\OperatorStateDto;
 use TradeManeuver\Trading\Domain\Operator\Exception\TotpCodeAlreadyUsedException;
+use TradeManeuver\Trading\Domain\Operator\Exception\TotpNotEnrolledException;
 use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorEmail;
 use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorId;
 use TradeManeuver\Trading\Domain\Operator\ValueObject\PasswordHash;
@@ -61,13 +62,17 @@ final class Operator
     }
 
     /**
-     * Accepts a code that matched the secret at the time step. Each code is accepted once: a code from the same or
-     * an earlier time step than the last accepted one is a replay.
+     * Accepts a code that matched the secret at the time step, which needs TOTP enrolment. Each code is accepted once:
+     * a code from the same or an earlier time step than the last accepted one is a replay.
      *
+     * @throws TotpNotEnrolledException
      * @throws TotpCodeAlreadyUsedException
      */
     public function acceptTotpCodeAt(TotpTimestep $timestep): void
     {
+        if ($this->totpSecret === null) {
+            throw TotpNotEnrolledException::create();
+        }
         if ($this->lastAcceptedTotpTimestep !== null && ! $timestep->isAfter($this->lastAcceptedTotpTimestep)) {
             throw TotpCodeAlreadyUsedException::atOrBefore($this->lastAcceptedTotpTimestep);
         }
