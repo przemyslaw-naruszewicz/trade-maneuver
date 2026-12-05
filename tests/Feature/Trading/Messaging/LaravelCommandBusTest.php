@@ -49,6 +49,14 @@ final class LaravelCommandBusTest extends TestCase
         $this->assertSame('recorded first', $result);
     }
 
+    public function test_a_commands_changes_commit(): void
+    {
+        $this->bus->dispatch(new RecordTestAuditCommand('first'));
+
+        $this->assertSame(0, DB::transactionLevel());
+        $this->assertSame(['first'], $this->recordedEntities());
+    }
+
     /**
      * @return list<string>
      */
