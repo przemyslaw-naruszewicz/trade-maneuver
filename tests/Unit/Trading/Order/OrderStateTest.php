@@ -19,6 +19,7 @@ use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
@@ -125,5 +126,80 @@ final class OrderStateTest extends TestCase
         $this->assertSame(OrderStatus::RefusedByOperator, $reconstituted->state()->status);
         $this->assertSame('2026-11-09T11:00:00.250000Z', $reconstituted->state()->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
         $this->assertEquals($refused->state(), $reconstituted->state());
+    }
+
+    /**
+     * @return iterable<string, array{OrderStatus, ?string}>
+     */
+    public static function storedStatesTheOrderProduces(): iterable
+    {
+        yield 'awaiting approval without an end time' => [OrderStatus::AwaitingApproval, null];
+        yield 'approved without an end time' => [OrderStatus::Approved, null];
+        yield 'refused by the operator with an end time' => [OrderStatus::RefusedByOperator, '2026-11-09T11:00:00Z'];
+    }
+
+    #[DataProvider('storedStatesTheOrderProduces')]
+    public function test_a_stored_state_the_order_produces_rebuilds_without_domain_events(OrderStatus $status, ?string $endedAt): void
+    {
+        $state = self::storedState($status, $endedAt);
+
+        $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), $state);
+
+        $this->assertEquals($state, $rebuilt->state());
+        $this->assertSame([], $rebuilt->releaseEvents());
+    }
+
+    /**
+     * @return iterable<string, array{OrderStatus, ?string, string}>
+     */
+    public static function storedStatesTheOrderNeverProduces(): iterable
+    {
+        yield 'refused by the operator without an end time' => [
+            OrderStatus::RefusedByOperator,
+            null,
+            'The stored order "'.OrderBuilder::ID.'" is refused_by_operator, so it must have an end time.',
+        ];
+        yield 'awaiting approval with an end time' => [
+            OrderStatus::AwaitingApproval,
+            '2026-11-09T11:00:00Z',
+            'The stored order "'.OrderBuilder::ID.'" is awaiting_approval, so it must not have an end time.',
+        ];
+        yield 'approved with an end time' => [
+            OrderStatus::Approved,
+            '2026-11-09T11:00:00Z',
+            'The stored order "'.OrderBuilder::ID.'" is approved, so it must not have an end time.',
+        ];
+    }
+
+    #[DataProvider('storedStatesTheOrderNeverProduces')]
+    public function test_a_stored_state_the_order_never_produces_is_refused(OrderStatus $status, ?string $endedAt, string $message): void
+    {
+        $this->expectException(InvalidOrderStateException::class);
+        $this->expectExceptionMessage($message);
+
+        Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedState($status, $endedAt));
+    }
+
+    /**
+     * The state of the order awaiting approval from the builder, with another status and end time.
+     */
+    private static function storedState(OrderStatus $status, ?string $endedAt): OrderStateDto
+    {
+        $state = OrderBuilder::awaitingApproval()->state();
+
+        return new OrderStateDto(
+            $state->tradeSignalId,
+            $state->investmentConfigurationId,
+            $status,
+            $state->executionProgress,
+            $state->direction,
+            $state->instrument,
+            $state->limitPrice,
+            $state->quantity,
+            $state->settings,
+            $state->createdAt,
+            $endedAt === null ? null : new DateTimeImmutable($endedAt),
+            $state->version,
+        );
     }
 }
