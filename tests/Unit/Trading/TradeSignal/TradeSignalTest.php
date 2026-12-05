@@ -23,6 +23,7 @@ use TradeManeuver\Trading\Domain\TradeSignal\TradeSignal;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\ContractViolation;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\ContractViolations;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
+use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcome;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
@@ -107,6 +108,36 @@ final class TradeSignalTest extends TestCase
             new TradeSignalId(TradeSignalBuilder::ID),
             new TradeSignalStateDto(new AnalyticsApplicationId('demo-analytics'), new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT), null, null),
         );
+    }
+
+    /**
+     * @return iterable<string, array{bool, SignalOutcomeType|null}>
+     */
+    public static function storedStatesTheTradeSignalProduces(): iterable
+    {
+        yield 'content awaiting evaluation' => [true, null];
+        yield 'content with a signal decline' => [true, SignalOutcomeType::SignalDeclined];
+        yield 'content with a signal rejection at the instrument check' => [true, SignalOutcomeType::SignalRejected];
+        yield 'no content with a signal rejection' => [false, SignalOutcomeType::SignalRejected];
+    }
+
+    #[DataProvider('storedStatesTheTradeSignalProduces')]
+    public function test_a_stored_state_the_trade_signal_produces_rebuilds_without_domain_events(bool $withContent, ?SignalOutcomeType $outcome): void
+    {
+        $state = self::storedState($withContent, $outcome);
+
+        $rebuilt = TradeSignal::fromStoredState(new TradeSignalId(TradeSignalBuilder::ID), $state);
+
+        $this->assertEquals($state, $rebuilt->state());
+        $this->assertSame([], $rebuilt->releaseEvents());
+    }
+
+    public function test_a_stored_trade_signal_without_content_and_with_a_signal_decline_is_refused(): void
+    {
+        $this->expectException(InvalidTradeSignalStateException::class);
+        $this->expectExceptionMessage('The stored trade signal "'.TradeSignalBuilder::ID.'" has no valid content, so its signal outcome must be a signal rejection.');
+
+        TradeSignal::fromStoredState(new TradeSignalId(TradeSignalBuilder::ID), self::storedState(false, SignalOutcomeType::SignalDeclined));
     }
 
     public function test_a_short_trade_signal_is_declined_with_the_reason_unsupported_direction(): void
@@ -294,5 +325,22 @@ final class TradeSignalTest extends TestCase
         $this->assertSame($reason, $event->reason);
         $this->assertNull($outcome->violations);
         $this->assertSame([], $tradeSignal->releaseEvents());
+    }
+
+    private static function storedState(bool $withContent, ?SignalOutcomeType $outcome): TradeSignalStateDto
+    {
+        $outcomeId = new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID);
+        $occurredAt = new DateTimeImmutable(self::EVALUATED_AT);
+
+        return new TradeSignalStateDto(
+            new AnalyticsApplicationId('demo-analytics'),
+            new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
+            $withContent ? TradeSignalBuilder::content() : null,
+            match ($outcome) {
+                null => null,
+                SignalOutcomeType::SignalDeclined => SignalOutcome::decline($outcomeId, DeclineReason::SignalExpired, $occurredAt),
+                SignalOutcomeType::SignalRejected => SignalOutcome::rejection($outcomeId, TradeSignalBuilder::violations(), $occurredAt),
+            },
+        );
     }
 }
