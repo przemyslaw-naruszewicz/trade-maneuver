@@ -167,23 +167,20 @@ final class TradeSignal
         DateTimeImmutable $createdAt,
     ): ?Order {
         $content = $this->contentAwaitingEvaluation();
-        $limitPrice = LimitPrice::proposedFor($content->referencePrice, $settings->limitPriceTolerance);
-        $units = $limitPrice->unitsAffordableWith($settings->orderAmount);
-        if ($units === 0) {
-            $this->decline(DeclineReason::OrderAmountTooSmall, $outcomeId, $createdAt);
-
-            return null;
-        }
-
-        return Order::createAwaitingApproval(
+        $order = Order::createAwaitingApproval(
             $orderId,
             $this->id,
             $investmentConfigurationId,
             $content->instrument,
-            $limitPrice,
+            LimitPrice::proposedFor($content->referencePrice, $settings->limitPriceTolerance),
             $settings,
             $createdAt,
         );
+        if ($order === null) {
+            $this->decline(DeclineReason::OrderAmountTooSmall, $outcomeId, $createdAt);
+        }
+
+        return $order;
     }
 
     /**

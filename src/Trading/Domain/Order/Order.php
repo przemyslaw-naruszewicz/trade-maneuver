@@ -50,7 +50,12 @@ final class Order
     ) {}
 
     /**
-     * Creates a buy order that awaits the operator's approval, with no execution progress yet.
+     * Creates a buy order that awaits the operator's approval, with no execution progress yet. Its order quantity is
+     * the largest whole number of units that the order amount of the settings buys at the limit price.
+     *
+     * @return self|null the order, or null when the order amount buys no unit at the limit price
+     *
+     * @throws InvalidOrderValueException when the limit price is not in the currency of the order amount
      */
     public static function createAwaitingApproval(
         OrderId $id,
@@ -61,7 +66,11 @@ final class Order
         OrderSettings $settings,
         DateTimeImmutable $createdAt,
     ): ?self {
-        $quantity = OrderQuantity::of(1);
+        $units = $limitPrice->unitsAffordableWith($settings->orderAmount);
+        if ($units === 0) {
+            return null;
+        }
+        $quantity = OrderQuantity::of($units);
         $order = new self(
             $id,
             $tradeSignalId,
