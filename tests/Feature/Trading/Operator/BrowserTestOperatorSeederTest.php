@@ -11,7 +11,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Support\Trading\RecordingCommandBus;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Operator\Command\EnrolOperatorTotp\EnrolOperatorTotpCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\CommandInterface;
+use TradeManeuver\Trading\Application\Port\TotpAuthenticatorInterface;
 use TradeManeuver\Trading\Infrastructure\Operator\BrowserTestOperatorSeeder;
 
 final class BrowserTestOperatorSeederTest extends TestCase
@@ -38,6 +41,40 @@ final class BrowserTestOperatorSeederTest extends TestCase
         $this->seed(BrowserTestOperatorSeeder::class);
 
         $this->assertSame(['seeder:'.BrowserTestOperatorSeeder::class, 'seeder:'.BrowserTestOperatorSeeder::class], $commandBus->actors);
+    }
+
+    public function test_after_seeding_the_application_generates_its_own_totp_secrets_again(): void
+    {
+        $this->seed(BrowserTestOperatorSeeder::class);
+
+        $this->assertNotSame('DEMODEMODEMODEMODEMODEMODEMODEMO', $this->app->make(TotpAuthenticatorInterface::class)->generateSecret()->toString());
+    }
+
+    public function test_after_a_failed_enrolment_the_application_generates_its_own_totp_secrets_again(): void
+    {
+        $commandBus = $this->app->make(CommandBusInterface::class);
+        $this->app->instance(CommandBusInterface::class, new readonly class ($commandBus) implements CommandBusInterface
+        {
+            public function __construct(private CommandBusInterface $commandBus) {}
+
+            public function dispatch(CommandInterface $command): mixed
+            {
+                if ($command instanceof EnrolOperatorTotpCommand) {
+                    throw new RuntimeException('The enrolment failed for the test.');
+                }
+
+                return $this->commandBus->dispatch($command);
+            }
+        });
+
+        try {
+            $this->seed(BrowserTestOperatorSeeder::class);
+            $this->fail('The seeder was expected to fail.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('The enrolment failed for the test.', $exception->getMessage());
+        }
+
+        $this->assertNotSame('DEMODEMODEMODEMODEMODEMODEMODEMO', $this->app->make(TotpAuthenticatorInterface::class)->generateSecret()->toString());
     }
 
     /**
