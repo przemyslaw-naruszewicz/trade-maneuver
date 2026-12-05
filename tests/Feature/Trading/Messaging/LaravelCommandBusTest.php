@@ -98,6 +98,19 @@ final class LaravelCommandBusTest extends TestCase
         $this->assertSame(['next'], $this->recordedEntities());
     }
 
+    public function test_after_a_refused_command_the_next_command_runs_and_commits(): void
+    {
+        try {
+            $this->bus->dispatch(new RecordTestAuditCommand('outer', next: new RecordTestAuditCommand('inner')));
+        } catch (LogicException) {
+            // The refusal itself is another test's subject.
+        }
+
+        $this->assertDoesntThrow(fn () => $this->bus->dispatch(new RecordTestAuditCommand('next')));
+        $this->assertSame(0, DB::transactionLevel());
+        $this->assertSame(['next'], $this->recordedEntities());
+    }
+
     /**
      * @return list<string>
      */
