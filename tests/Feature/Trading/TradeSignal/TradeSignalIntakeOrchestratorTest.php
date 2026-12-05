@@ -9,6 +9,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 
@@ -55,5 +57,41 @@ final class TradeSignalIntakeOrchestratorTest extends TestCase
         ], json_decode((string) $audit->values, true));
         $this->assertDatabaseEmpty('trading_trade_signals');
         $this->assertDatabaseEmpty('trading_inbox_entries');
+    }
+
+    public function test_a_valid_message_is_received_with_its_audit_record_and_trade_signal(): void
+    {
+        $this->app->make(CommandBusInterface::class)->dispatch(new CreateInvestmentConfigurationCommand(
+            'test',
+            'demo-investment',
+            'EUR',
+            'DEMO-ACCOUNT-1',
+            '200.00',
+            'EUR',
+            '1.50',
+            ['demo-analytics'],
+        ));
+        $id = TradeSignalMessageBuilder::idFor('purchase');
+        $body = TradeSignalMessageBuilder::aTradeSignal($id)->body();
+
+        $result = $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, 'demo-analytics');
+
+        $this->assertSame(TradeSignalIntakeResult::Accepted, $result);
+        $this->assertDatabaseCount('trading_trade_signals', 1);
+        $tradeSignal = DB::table('trading_trade_signals')->sole();
+        $this->assertSame($id, $tradeSignal->id);
+        $this->assertSame('demo-analytics', $tradeSignal->source);
+        $this->assertSame('demo-investment', $tradeSignal->investment_configuration_ref);
+        $this->assertNull($tradeSignal->outcome);
+        $this->assertSame(1, DB::table('trading_inbox_entries')->where('message_id', $id)->count());
+        $audit = DB::table('trading_audit_records')->where('entity_type', 'trade_signal')->sole();
+        $this->assertSame('analytics-application:demo-analytics', $audit->actor);
+        $this->assertSame($id, $audit->entity_id);
+        $this->assertSame('received', $audit->action);
+        $this->assertSame('2026-11-07 09:30:00.25+00', $audit->occurred_at);
+        $this->assertEquals(
+            ['id' => $id, 'source' => 'demo-analytics', 'type' => 'tm.trade-signal.v1', 'fingerprint' => hash('sha256', $body)],
+            json_decode((string) $audit->values, true),
+        );
     }
 }
