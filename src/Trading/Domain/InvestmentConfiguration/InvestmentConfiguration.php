@@ -47,6 +47,7 @@ final class InvestmentConfiguration
         OrderAmount $orderAmount,
         LimitPriceTolerance $limitPriceTolerance,
         AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
+        KnownAnalyticsApplications $registry,
     ): self {
         $configuration = new self(
             $id,

@@ -39,6 +39,7 @@ final readonly class CreateInvestmentConfigurationCommandHandler
             OrderAmount::of($command->orderAmount, $command->orderAmountCurrency),
             LimitPriceTolerance::fromPercentage($command->limitPriceTolerance),
             $this->authorizedAnalyticsApplications($command->authorizedAnalyticsApplications),
+            $this->analyticsApplicationRegistry->known(),
         );
 
         $this->transactionManager->transactional(function () use ($investmentConfiguration, $reference, $command): void {

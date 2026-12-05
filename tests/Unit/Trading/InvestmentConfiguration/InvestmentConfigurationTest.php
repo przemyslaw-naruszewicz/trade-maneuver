@@ -13,6 +13,7 @@ use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBu
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Dto\InvestmentConfigurationStateDto;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\OrderAmountCurrencyMismatchException;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
@@ -52,6 +53,34 @@ final class InvestmentConfigurationTest extends TestCase
         $this->assertSame('1.50', $event->limitPriceTolerance->toString());
         $this->assertSame(['demo-analytics'], $event->authorizedAnalyticsApplications->identifiers());
         $this->assertSame([], $investmentConfiguration->releaseEvents());
+    }
+
+    public function test_creation_refuses_an_analytics_application_unknown_to_the_registry(): void
+    {
+        $this->expectException(UnknownAnalyticsApplicationException::class);
+        $this->expectExceptionMessage('The analytics application "demo-unknown" is not in the registry of known analytics applications.');
+
+        InvestmentConfigurationBuilder::anInvestmentConfiguration()
+            ->withAuthorizedAnalyticsApplications(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-unknown'))
+            ->create();
+    }
+
+    public function test_creation_accepts_an_empty_set_of_authorized_analytics_applications(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()
+            ->withAuthorizedAnalyticsApplications()
+            ->create();
+
+        $this->assertSame([], $investmentConfiguration->state()->authorizedAnalyticsApplications->identifiers());
+    }
+
+    public function test_creation_accepts_every_analytics_application_of_the_registry(): void
+    {
+        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()
+            ->withAuthorizedAnalyticsApplications(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2'))
+            ->create();
+
+        $this->assertSame(['demo-analytics', 'demo-analytics-2'], $investmentConfiguration->state()->authorizedAnalyticsApplications->identifiers());
     }
 
     public function test_an_investment_configuration_authorizes_only_its_authorized_analytics_applications(): void

@@ -44,6 +44,10 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
                 new AnalyticsApplicationId('demo-research'),
                 new AnalyticsApplicationId('demo-analytics'),
             ),
+            KnownAnalyticsApplications::of(
+                new AnalyticsApplicationId('demo-research'),
+                new AnalyticsApplicationId('demo-analytics'),
+            ),
         );
 
         $repository->add($investmentConfiguration);
@@ -71,6 +75,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
             OrderAmount::of(self::ORDER_AMOUNT, 'EUR'),
             LimitPriceTolerance::fromPercentage('4.99'),
             AuthorizedAnalyticsApplications::of(),
+            KnownAnalyticsApplications::of(),
         ));
 
         $stored = DB::selectOne(<<<'SQL'
@@ -96,6 +101,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
             OrderAmount::of('200.00', 'EUR'),
             LimitPriceTolerance::fromPercentage('1.50'),
             AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
+            KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
         );
         $repository->add($investmentConfiguration);
 
