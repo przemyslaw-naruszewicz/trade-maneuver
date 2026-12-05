@@ -26,6 +26,19 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
 final class OrderCreationTest extends TestCase
 {
+    public function test_the_order_quantity_is_the_largest_number_of_units_the_order_amount_buys_at_the_limit_price(): void
+    {
+        // An order amount of 1000.00 EUR buys 98 units at the limit price 10.20 EUR: 98 cost 999.60 EUR, 99 cost 1009.80 EUR.
+        $order = self::createAwaitingApproval(LimitPrice::of('10.20', 'EUR'), OrderBuilder::settings('1000.00'));
+
+        $this->assertNotNull($order);
+        $this->assertSame(98, $order->state()->quantity->units());
+        $events = $order->releaseEvents();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(OrderCreated::class, $events[0]);
+        $this->assertSame(98, $events[0]->quantity->units());
+    }
+
     public function test_an_order_amount_that_buys_no_unit_at_the_limit_price_creates_no_order(): void
     {
         // An order amount of 1000.00 EUR buys no unit at the limit price 1000.01 EUR.
