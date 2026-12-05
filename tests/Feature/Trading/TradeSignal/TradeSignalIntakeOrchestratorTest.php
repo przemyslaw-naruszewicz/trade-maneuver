@@ -11,8 +11,8 @@ use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
 
 /**
  * The intake sends one command per delivery: a message it cannot route is set aside, and a routed one is received.

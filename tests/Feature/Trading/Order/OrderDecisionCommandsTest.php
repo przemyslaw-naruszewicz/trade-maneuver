@@ -20,7 +20,6 @@ use Throwable;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\Workflow\SignalOutcomeRecording\SignalOutcomeRecordingOrchestrator;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
@@ -202,7 +201,7 @@ final class OrderDecisionCommandsTest extends TestCase
 
     private function recordSignalOutcomeOf(string $orderId): void
     {
-        (new RecordSignalOutcomeJob($orderId))->handle($this->app->make(SignalOutcomeRecordingOrchestrator::class));
+        (new RecordSignalOutcomeJob($orderId))->handle($this->app->make(CommandBusInterface::class));
     }
 
     private function refusalOf(callable $decision): ?Throwable

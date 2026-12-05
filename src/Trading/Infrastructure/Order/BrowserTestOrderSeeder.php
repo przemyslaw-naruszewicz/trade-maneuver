@@ -14,10 +14,10 @@ use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInve
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
-use TradeManeuver\Trading\Application\Workflow\SignalOutcomeRecording\SignalOutcomeRecordingOrchestrator;
+use TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome\RecordSignalOutcomeCommand;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 use TradeManeuver\Trading\Infrastructure\Operator\BrowserTestOperatorSeeder;
@@ -67,13 +67,12 @@ final class BrowserTestOrderSeeder extends Seeder
 
     public function __construct(
         private readonly CommandBusInterface $commandBus,
+        private readonly TradeSignalIntakeOrchestrator $intake,
         private readonly TradeSignalEvaluationOrchestrator $evaluation,
     ) {}
 
-    public function run(
-        SignalOutcomeRecordingOrchestrator $signalOutcomeRecording,
-        ClockInterface $clock,
-    ): void {
+    public function run(ClockInterface $clock): void
+    {
         $operatorId = OperatorModel::query()->where('email', BrowserTestOperatorSeeder::EMAIL)->value('id');
         if (! is_string($operatorId)) {
             throw new RuntimeException('The browser-test operator account decides on the seeded orders, so it is seeded first.');
@@ -104,7 +103,7 @@ final class BrowserTestOrderSeeder extends Seeder
         $this->commandBus->dispatch(new RefuseOrderCommand($refusedOrderId, $operatorId));
         // No queue worker runs in the e2e environment, so the signal outcome is recorded here; the queued recording
         // would skip the trade signal, which then has its signal outcome.
-        $signalOutcomeRecording->record(new OrderId($refusedOrderId));
+        $this->commandBus->dispatch(new RecordSignalOutcomeCommand(new OrderId($refusedOrderId)));
     }
 
     /**
@@ -116,7 +115,7 @@ final class BrowserTestOrderSeeder extends Seeder
     {
         $id = Str::uuid7()->toString();
         $body = $this->messageBody($id, $tradeSignal, $seededAt);
-        $result = $this->commandBus->dispatch(new ReceiveTradeSignalCommand($body, self::ANALYTICS_APPLICATION));
+        $result = $this->intake->receive($body, self::ANALYTICS_APPLICATION);
         if ($result !== TradeSignalIntakeResult::Accepted) {
             throw new RuntimeException(sprintf('The trade signal of %s was not accepted.', $tradeSignal['symbol']));
         }

@@ -16,8 +16,8 @@ use Tests\TestCase;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\TradeSignal;
@@ -148,7 +148,7 @@ final class EvaluateTradeSignalTest extends TestCase
     {
         $id = TradeSignalMessageBuilder::idFor('purchase');
         $body = TradeSignalMessageBuilder::aTradeSignal($id)->with('confidence', '1.5')->body();
-        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, 'demo-analytics');
         $rejected = DB::table('trading_trade_signals')->sole();
         $log = Log::spy();
 
@@ -256,7 +256,7 @@ final class EvaluateTradeSignalTest extends TestCase
             ->with('direction', 'short')
             ->with('validUntil', now()->addDays(3)->utc()->format('Y-m-d\TH:i:s\Z'))
             ->body();
-        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, 'demo-analytics');
 
         return $id;
     }

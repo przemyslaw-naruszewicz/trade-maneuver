@@ -14,8 +14,8 @@ use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\EvaluateTradeSignalJob;
@@ -189,7 +189,7 @@ final class EvaluateTradeSignalOrderCreationTest extends TestCase
     {
         $id = TradeSignalMessageBuilder::idFor('purchase');
         $body = TradeSignalMessageBuilder::aTradeSignal($id)->with('referencePrice.amount', $referencePrice)->body();
-        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, 'demo-analytics');
 
         return $id;
     }

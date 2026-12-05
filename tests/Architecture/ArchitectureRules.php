@@ -13,6 +13,7 @@ use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
+use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommandHandler;
 
 /**
  * Repeats the dependency matrix of deptrac.yaml for src and checks class shape.
@@ -142,15 +143,19 @@ final class ArchitectureRules
     }
 
     /**
-     * Domain event handlers write the audit records and integration events of domain events. The intake also writes
-     * those of the inbox facts that no domain event records.
+     * Domain event handlers write the audit records and integration events of domain events. The handlers of the
+     * intake's commands also write those of the inbox facts that no domain event records.
      */
     #[TestRule]
     public function tradingAuditAndIntegrationEventWriters(): Rule
     {
         return PHPat::rule()
             ->classes($this->application(self::TRADING))
-            ->excluding($this->tradingDomainEventHandler(), Selector::classname(ReceiveTradeSignalCommandHandler::class))
+            ->excluding(
+                $this->tradingDomainEventHandler(),
+                Selector::classname(SetAsideTradeSignalMessageCommandHandler::class),
+                Selector::classname(ReceiveTradeSignalCommandHandler::class),
+            )
             ->shouldNotDependOn()
             ->classes(Selector::classname(AuditTrailInterface::class), Selector::classname(IntegrationEventPublisherInterface::class));
     }

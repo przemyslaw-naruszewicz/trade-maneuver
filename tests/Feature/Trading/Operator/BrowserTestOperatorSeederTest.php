@@ -37,7 +37,7 @@ final class BrowserTestOperatorSeederTest extends TestCase
 
         $this->seed(BrowserTestOperatorSeeder::class);
 
-        $this->assertSame(['seeder:'.BrowserTestOperatorSeeder::class], $commandBus->actors);
+        $this->assertSame(['seeder:'.BrowserTestOperatorSeeder::class, 'seeder:'.BrowserTestOperatorSeeder::class], $commandBus->actors);
     }
 
     /**
