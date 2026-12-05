@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Trading\Messaging;
 
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use RuntimeException;
 use Tests\Feature\Trading\Messaging\Support\RecordTestAuditCommand;
 use Tests\Feature\Trading\Messaging\Support\RecordTestAuditCommandHandler;
+use Tests\Feature\Trading\Messaging\Support\RecordTransactionLevelJob;
+use Tests\Feature\Trading\Messaging\Support\TransactionLevels;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommand;
+use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
@@ -109,6 +115,37 @@ final class LaravelCommandBusTest extends TestCase
         $this->assertDoesntThrow(fn () => $this->bus->dispatch(new RecordTestAuditCommand('next')));
         $this->assertSame(0, DB::transactionLevel());
         $this->assertSame(['next'], $this->recordedEntities());
+    }
+
+    public function test_the_applications_own_dispatcher_has_no_handler_for_a_trading_command_and_runs_a_job_outside_any_transaction(): void
+    {
+        $dispatcher = $this->app->make(Dispatcher::class);
+        $levels = new TransactionLevels;
+        $this->app->instance(TransactionLevels::class, $levels);
+
+        $dispatcher->dispatchSync(new RecordTransactionLevelJob);
+
+        $this->assertFalse($dispatcher->hasCommandHandler(new ApproveOrderCommand('019a5a6e-0000-7000-8000-0000000000a1', '019a5a6e-0000-7000-8000-0000000000d1')));
+        $this->assertSame([0], $levels->seen);
+    }
+
+    public function test_the_trading_command_bus_runs_a_trading_command_through_its_handler_in_a_transaction(): void
+    {
+        $this->app->forgetInstance(CommandBusInterface::class);
+        $levels = new TransactionLevels;
+        $this->app->instance(ConfirmOperatorTotpCodeCommandHandler::class, new readonly class($levels)
+        {
+            public function __construct(private TransactionLevels $levels) {}
+
+            public function handle(ConfirmOperatorTotpCodeCommand $command): void
+            {
+                $this->levels->seen[] = DB::transactionLevel();
+            }
+        });
+
+        $this->app->make(CommandBusInterface::class)->dispatch(new ConfirmOperatorTotpCodeCommand('019a5a6e-0000-7000-8000-0000000000d1', '123456'));
+
+        $this->assertSame([1], $levels->seen);
     }
 
     /**
