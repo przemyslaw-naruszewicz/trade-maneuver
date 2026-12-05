@@ -15,6 +15,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigu
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\OrderAmountCurrencyMismatchException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\NewInvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAccount;
@@ -36,15 +37,13 @@ final class InvestmentConfigurationTest extends TestCase
             ->create();
     }
 
-    public function test_creation_records_one_investment_configuration_created_event_with_the_created_values(): void
+    public function test_creation_returns_the_investment_configuration_with_one_investment_configuration_created_event_with_the_created_values(): void
     {
-        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $newInvestmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->createNew();
 
-        $events = $investmentConfiguration->releaseEvents();
-
-        $this->assertCount(1, $events);
-        $event = $events[0];
-        $this->assertInstanceOf(InvestmentConfigurationCreated::class, $event);
+        $this->assertInstanceOf(NewInvestmentConfiguration::class, $newInvestmentConfiguration);
+        $this->assertSame(InvestmentConfigurationBuilder::ID, $newInvestmentConfiguration->investmentConfiguration->id()->toString());
+        $event = $newInvestmentConfiguration->event;
         $this->assertSame(InvestmentConfigurationBuilder::ID, $event->id->toString());
         $this->assertSame('demo-investment', $event->reference->toString());
         $this->assertSame('EUR', $event->currency->code());
@@ -52,7 +51,6 @@ final class InvestmentConfigurationTest extends TestCase
         $this->assertSame('200.00', $event->orderAmount->amount());
         $this->assertSame('1.50', $event->limitPriceTolerance->toString());
         $this->assertSame(['demo-analytics'], $event->authorizedAnalyticsApplications->identifiers());
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
     }
 
     public function test_creation_refuses_an_analytics_application_unknown_to_the_registry(): void

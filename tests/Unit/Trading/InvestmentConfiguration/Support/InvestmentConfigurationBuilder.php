@@ -65,4 +65,21 @@ final class InvestmentConfigurationBuilder
             KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
         );
     }
+
+    /**
+     * The investment configuration together with the event of its creation.
+     */
+    public function createNew(): object
+    {
+        return InvestmentConfiguration::create(
+            new InvestmentConfigurationId(self::ID),
+            new InvestmentConfigurationRef('demo-investment'),
+            InvestmentConfigurationCurrency::fromCode('EUR'),
+            new BrokerageAccount('DEMO-ACCOUNT-1'),
+            $this->orderAmount,
+            LimitPriceTolerance::fromPercentage('1.50'),
+            $this->authorizedAnalyticsApplications,
+            KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
+        );
+    }
 }
