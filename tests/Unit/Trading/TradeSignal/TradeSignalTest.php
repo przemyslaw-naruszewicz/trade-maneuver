@@ -228,10 +228,10 @@ final class TradeSignalTest extends TestCase
         $tradeSignal = TradeSignalBuilder::received(referencePriceCurrency: $referencePriceCurrency);
         $tradeSignal->releaseEvents();
 
-        $tradeSignal->checkInstrument($listing, InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $event = $tradeSignal->checkInstrument($listing, InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
 
         $this->assertSame($reasonCode, $tradeSignal->outcome()?->reason?->value);
-        $this->assertDeclinedWith($reason, $tradeSignal);
+        $this->assertDeclineReturned($reason, $tradeSignal, $event);
     }
 
     public function test_a_reference_price_in_another_currency_than_the_quote_currency_ends_with_signal_rejected(): void
@@ -240,7 +240,7 @@ final class TradeSignalTest extends TestCase
         $tradeSignal->releaseEvents();
 
         // The quote currency USD also differs from the investment configuration's, which is checked only afterwards.
-        $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('USD')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $event = $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('USD')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
 
         $outcome = $tradeSignal->outcome();
         $this->assertNotNull($outcome);
@@ -251,13 +251,11 @@ final class TradeSignalTest extends TestCase
         $expected = ContractViolations::of(new ContractViolation('referencePrice.currency', "The reference price currency must be the instrument's quote currency USD."));
         $this->assertEquals($expected, $outcome->violations);
         $this->assertFalse($tradeSignal->awaitsEvaluation());
-        $events = $tradeSignal->releaseEvents();
-        $this->assertCount(1, $events);
-        $this->assertInstanceOf(TradeSignalRejected::class, $events[0]);
-        $this->assertSame(TradeSignalBuilder::ID, $events[0]->id->toString());
-        $this->assertSame('demo-analytics', $events[0]->source->toString());
-        $this->assertSame($outcome, $events[0]->outcome);
-        $this->assertEquals($expected, $events[0]->violations);
+        $this->assertInstanceOf(TradeSignalRejected::class, $event);
+        $this->assertSame(TradeSignalBuilder::ID, $event->id->toString());
+        $this->assertSame('demo-analytics', $event->source->toString());
+        $this->assertSame($outcome, $event->outcome);
+        $this->assertEquals($expected, $event->violations);
     }
 
     public function test_an_available_instrument_quoted_in_the_investment_configuration_currency_passes_and_awaits_order_creation(): void
@@ -265,11 +263,11 @@ final class TradeSignalTest extends TestCase
         $tradeSignal = TradeSignalBuilder::received();
         $tradeSignal->releaseEvents();
 
-        $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('EUR')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $event = $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('EUR')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
 
+        $this->assertNull($event);
         $this->assertNull($tradeSignal->outcome());
         $this->assertTrue($tradeSignal->awaitsEvaluation());
-        $this->assertSame([], $tradeSignal->releaseEvents());
     }
 
     #[DataProvider('decidedTradeSignals')]
