@@ -75,6 +75,7 @@ Protect both valid mutation and the model's public interface. The project accept
 
 - Return a detached, deeply immutable representation expressed in domain types. Never expose live mutable children or collections.
 - Use the state contract only for repository translation and in tests. Its visibility is public, so a PHPStan check reports any other call ([architecture.md](architecture.md#dependency-rules)). Code that needs an aggregate's values for another purpose, such as an audit record, takes them from a domain event or from the values it passed to the aggregate.
+- Only repository implementations and tests rebuild an aggregate with `fromStoredState()`. It is public as well, so a PHPStan check reports any other call ([architecture.md](architecture.md#dependency-rules)). Stored state that passes every check can still describe a decision the aggregate never took, so no other code may rebuild one.
 - The state DTO is an internal domain contract. It exposes persisted domain state, while all mutations stay inside aggregate behavior.
 - Keep all business transitions behind domain behavior. Do not reconstruct decisions in application code from the state DTO, introduce public setters, or use reconstitution to overwrite a live aggregate arbitrarily.
 - Keep query DTOs and integration contracts separate from persisted domain state. A persistence DTO must not become the default response model for GUI or APIs.
