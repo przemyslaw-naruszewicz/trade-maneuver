@@ -12,6 +12,7 @@ use RuntimeException;
 use Tests\Feature\Trading\Messaging\Support\RecordTestAuditCommand;
 use Tests\Feature\Trading\Messaging\Support\RecordTestAuditCommandHandler;
 use Tests\Feature\Trading\Messaging\Support\RecordTransactionLevelJob;
+use Tests\Feature\Trading\Messaging\Support\TransactionLevelRecordingHandler;
 use Tests\Feature\Trading\Messaging\Support\TransactionLevels;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommand;
@@ -133,15 +134,8 @@ final class LaravelCommandBusTest extends TestCase
     {
         $this->app->forgetInstance(CommandBusInterface::class);
         $levels = new TransactionLevels;
-        $this->app->instance(ConfirmOperatorTotpCodeCommandHandler::class, new readonly class($levels)
-        {
-            public function __construct(private TransactionLevels $levels) {}
-
-            public function handle(ConfirmOperatorTotpCodeCommand $command): void
-            {
-                $this->levels->seen[] = DB::transactionLevel();
-            }
-        });
+        $this->app->instance(TransactionLevels::class, $levels);
+        $this->app->bind(ConfirmOperatorTotpCodeCommandHandler::class, TransactionLevelRecordingHandler::class);
 
         $this->app->make(CommandBusInterface::class)->dispatch(new ConfirmOperatorTotpCodeCommand('019a5a6e-0000-7000-8000-0000000000d1', '123456'));
 
