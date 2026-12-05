@@ -8,12 +8,14 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
+use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
 /**
  * The signal outcome that a trade signal gets when its order reaches a terminal status.
@@ -27,7 +29,7 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $tradeSignal = TradeSignalBuilder::received();
         $tradeSignal->releaseEvents();
 
-        $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT));
+        $event = $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT));
 
         $outcome = $tradeSignal->outcome();
         $this->assertNotNull($outcome);
@@ -35,10 +37,12 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $this->assertSame(DeclineReason::RefusedByOperator, $outcome->reason);
         $this->assertSame(TradeSignalBuilder::OUTCOME_ID, $outcome->id->toString());
         $this->assertEquals(new DateTimeImmutable(self::ENDED_AT), $outcome->occurredAt);
-        $events = $tradeSignal->releaseEvents();
-        $this->assertCount(1, $events);
-        $this->assertInstanceOf(TradeSignalDeclined::class, $events[0]);
-        $this->assertSame(DeclineReason::RefusedByOperator, $events[0]->reason);
+        $this->assertEquals(new TradeSignalDeclined(
+            new TradeSignalId(TradeSignalBuilder::ID),
+            new AnalyticsApplicationId('demo-analytics'),
+            $outcome,
+            DeclineReason::RefusedByOperator,
+        ), $event);
     }
 
     /**
