@@ -15,6 +15,7 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
@@ -103,10 +104,26 @@ final class Order
     }
 
     /**
-     * Rebuilds a stored order without recording domain events.
+     * Rebuilds a stored order without recording domain events. Only a terminal status has an end time.
+     *
+     * @throws InvalidOrderStateException when the stored state is one the order's behavior never produces
      */
     public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
+        // A status without an arm here fails PHPStan, so a new status states whether it has an end time.
+        $hasEndTime = match ($state->status) {
+            OrderStatus::AwaitingApproval, OrderStatus::Approved => false,
+            OrderStatus::RefusedByOperator => true,
+        };
+        if ($hasEndTime !== ($state->endedAt !== null)) {
+            throw new InvalidOrderStateException(sprintf(
+                'The stored order "%s" is %s, so it must %shave an end time.',
+                $id->toString(),
+                $state->status->value,
+                $hasEndTime ? '' : 'not ',
+            ));
+        }
+
         return new self(
             $id,
             $state->tradeSignalId,
