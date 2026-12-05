@@ -17,8 +17,8 @@ use Tests\Support\Trading\AnsweringSignalOutcomePublisher;
 use Tests\Support\Trading\RabbitMqTestClient;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\PublishSignalOutcomeJob;
 use TradeManeuver\Trading\Infrastructure\Messaging\Outbox\OutboxMessageDto;
 use TradeManeuver\Trading\Infrastructure\Messaging\Outbox\PublicationResult;
@@ -246,7 +246,7 @@ final class PublishSignalOutcomeJobTest extends TestCase
     private function commitASignalRejection(string $source = 'demo-analytics', string $alias = 'purchase'): void
     {
         $body = TradeSignalMessageBuilder::aTradeSignal(TradeSignalMessageBuilder::idFor($alias), $source)->with('confidence', '1.5')->body();
-        $this->app->make(ReceiveTradeSignalCommandHandler::class)->handle(new ReceiveTradeSignalCommand($body, $source));
+        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, $source));
     }
 
     private function dispatchAJobFor(int $outboxMessageId): void

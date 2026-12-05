@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Application\Order\Command\ApproveOrder;
 
 use Psr\Clock\ClockInterface;
-use TradeManeuver\Trading\Application\Audit\AuditContext;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
-use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorId;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
@@ -46,7 +44,7 @@ final readonly class ApproveOrderCommandHandler
     public function handle(ApproveOrderCommand $command): void
     {
         $orderId = self::orderIdOf($command->orderId);
-        $context = AuditContext::ofOperator(new OperatorId($command->operatorId));
+        $context = $command->auditContext();
         $newLimitPriceAmount = $command->newLimitPriceAmount;
 
         try {

@@ -11,9 +11,8 @@ use Illuminate\Support\Facades\Process;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommand;
-use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommandHandler;
 use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommand;
-use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 /**
  * Two connections run an operator use case at the same time. The test's connection runs it inside an open
@@ -43,7 +42,7 @@ final class OperatorConcurrencyTest extends TestCase
         $code = $this->currentTotpCode();
 
         DB::beginTransaction();
-        $this->app->make(ConfirmOperatorTotpCodeCommandHandler::class)->handle(new ConfirmOperatorTotpCodeCommand($operatorId, $code));
+        $this->app->make(CommandBusInterface::class)->dispatch(new ConfirmOperatorTotpCodeCommand($operatorId, $code));
 
         $second = $this->startUseCase(['confirm', $operatorId, $code]);
         $secondWaited = $this->waitUntilWaitingOrFinished($second);
@@ -57,8 +56,8 @@ final class OperatorConcurrencyTest extends TestCase
     public function test_operator_accounts_created_concurrently_on_two_connections_leave_exactly_one(): void
     {
         DB::beginTransaction();
-        $this->app->make(CreateOperatorCommandHandler::class)
-            ->handle(new CreateOperatorCommand(self::OPERATOR_EMAIL, self::OPERATOR_PASSWORD));
+        $this->app->make(CommandBusInterface::class)
+            ->dispatch(new CreateOperatorCommand('phpunit', self::OPERATOR_EMAIL, self::OPERATOR_PASSWORD));
 
         $second = $this->startUseCase(['create', 'second-operator@example.test']);
         $secondWaited = $this->waitUntilWaitingOrFinished($second);

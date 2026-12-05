@@ -11,13 +11,10 @@ use Illuminate\Support\Str;
 use Psr\Clock\ClockInterface;
 use RuntimeException;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Application\Workflow\SignalOutcomeRecording\SignalOutcomeRecordingOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
@@ -69,14 +66,11 @@ final class BrowserTestOrderSeeder extends Seeder
     private const array REFUSED_TRADE_SIGNAL = ['symbol' => 'DEMO_C', 'confidence' => '0.55', 'horizon' => ['sessions' => 5], 'expectedMove' => null, 'referencePrice' => '23.99', 'validFor' => '+2 days'];
 
     public function __construct(
-        private readonly ReceiveTradeSignalCommandHandler $receiveTradeSignal,
+        private readonly CommandBusInterface $commandBus,
         private readonly TradeSignalEvaluationOrchestrator $evaluation,
     ) {}
 
     public function run(
-        CreateInvestmentConfigurationCommandHandler $createInvestmentConfiguration,
-        ApproveOrderCommandHandler $approveOrder,
-        RefuseOrderCommandHandler $refuseOrder,
         SignalOutcomeRecordingOrchestrator $signalOutcomeRecording,
         ClockInterface $clock,
     ): void {
@@ -85,7 +79,7 @@ final class BrowserTestOrderSeeder extends Seeder
             throw new RuntimeException('The browser-test operator account decides on the seeded orders, so it is seeded first.');
         }
 
-        $createInvestmentConfiguration->handle(new CreateInvestmentConfigurationCommand(
+        $this->commandBus->dispatch(new CreateInvestmentConfigurationCommand(
             'seeder:'.self::class,
             self::INVESTMENT_CONFIGURATION,
             'EUR',
@@ -101,13 +95,13 @@ final class BrowserTestOrderSeeder extends Seeder
             $this->orderOf($tradeSignal, $seededAt);
         }
 
-        $approveOrder->handle(new ApproveOrderCommand(
+        $this->commandBus->dispatch(new ApproveOrderCommand(
             $this->orderOf(self::APPROVED_TRADE_SIGNAL, $seededAt),
             $operatorId,
             self::APPROVED_LIMIT_PRICE,
         ));
         $refusedOrderId = $this->orderOf(self::REFUSED_TRADE_SIGNAL, $seededAt);
-        $refuseOrder->handle(new RefuseOrderCommand($refusedOrderId, $operatorId));
+        $this->commandBus->dispatch(new RefuseOrderCommand($refusedOrderId, $operatorId));
         // No queue worker runs in the e2e environment, so the signal outcome is recorded here; the queued recording
         // would skip the trade signal, which then has its signal outcome.
         $signalOutcomeRecording->record(new OrderId($refusedOrderId));
@@ -122,7 +116,7 @@ final class BrowserTestOrderSeeder extends Seeder
     {
         $id = Str::uuid7()->toString();
         $body = $this->messageBody($id, $tradeSignal, $seededAt);
-        $result = $this->receiveTradeSignal->handle(new ReceiveTradeSignalCommand($body, self::ANALYTICS_APPLICATION));
+        $result = $this->commandBus->dispatch(new ReceiveTradeSignalCommand($body, self::ANALYTICS_APPLICATION));
         if ($result !== TradeSignalIntakeResult::Accepted) {
             throw new RuntimeException(sprintf('The trade signal of %s was not accepted.', $tradeSignal['symbol']));
         }

@@ -8,9 +8,8 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Console\Kernel;
 use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommand;
-use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommandHandler;
 use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommand;
-use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 $root = dirname(__DIR__, 5);
 require $root.'/vendor/autoload.php';
@@ -19,12 +18,12 @@ $application->make(Kernel::class)->bootstrap();
 
 try {
     if (($argv[1] ?? '') === 'confirm') {
-        $application->make(ConfirmOperatorTotpCodeCommandHandler::class)
-            ->handle(new ConfirmOperatorTotpCodeCommand($argv[2] ?? '', $argv[3] ?? ''));
+        $application->make(CommandBusInterface::class)
+            ->dispatch(new ConfirmOperatorTotpCodeCommand($argv[2] ?? '', $argv[3] ?? ''));
         echo 'Confirmed';
     } else {
-        $application->make(CreateOperatorCommandHandler::class)
-            ->handle(new CreateOperatorCommand($argv[2] ?? '', 'a-second-operator-password'));
+        $application->make(CommandBusInterface::class)
+            ->dispatch(new CreateOperatorCommand('phpunit', $argv[2] ?? '', 'a-second-operator-password'));
         echo 'Created';
     }
 } catch (Throwable $exception) {

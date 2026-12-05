@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommand as CreateOperator;
-use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\Operator\Exception\OperatorException;
 
 #[Signature('trading:create-operator
@@ -16,7 +16,7 @@ use TradeManeuver\Trading\Domain\Operator\Exception\OperatorException;
 #[Description('Create the operator account')]
 final class CreateOperatorCommand extends Command
 {
-    public function handle(CreateOperatorCommandHandler $handler, OperatorPasswordPrompt $passwordPrompt): int
+    public function handle(CommandBusInterface $commandBus, OperatorPasswordPrompt $passwordPrompt): int
     {
         $password = $passwordPrompt->ask($this);
         if ($password === null) {
@@ -26,7 +26,7 @@ final class CreateOperatorCommand extends Command
         $email = $this->argument('email');
 
         try {
-            $handler->handle(new CreateOperator($email, $password));
+            $commandBus->dispatch(new CreateOperator('console:'.$this->getName(), $email, $password));
         } catch (OperatorException $exception) {
             $this->error($exception->getMessage());
 

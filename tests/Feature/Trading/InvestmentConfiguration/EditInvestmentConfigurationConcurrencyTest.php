@@ -13,7 +13,7 @@ use Tests\TestCase;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use Throwable;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 
@@ -83,7 +83,7 @@ final class EditInvestmentConfigurationConcurrencyTest extends TestCase
 
     private function edit(int $version, string $orderAmount): void
     {
-        $this->app->make(EditInvestmentConfigurationCommandHandler::class)->handle(new EditInvestmentConfigurationCommand(
+        $this->app->make(CommandBusInterface::class)->dispatch(new EditInvestmentConfigurationCommand(
             InvestmentConfigurationBuilder::ID,
             $version,
             self::OPERATOR_ID,

@@ -8,7 +8,7 @@ use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Seeder;
 use RuntimeException;
 use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommand;
-use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Domain\Operator\Repository\OperatorRepositoryInterface;
 use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorEmail;
@@ -31,7 +31,7 @@ final class BrowserTestOperatorSeeder extends Seeder
 
     public function run(
         DatabaseManager $database,
-        CreateOperatorCommandHandler $createOperator,
+        CommandBusInterface $commandBus,
         OperatorRepositoryInterface $operators,
         TransactionManagerInterface $transactionManager,
     ): void {
@@ -42,7 +42,7 @@ final class BrowserTestOperatorSeeder extends Seeder
             );
         }
 
-        $createOperator->handle(new CreateOperatorCommand(self::EMAIL, self::PASSWORD));
+        $commandBus->dispatch(new CreateOperatorCommand('seeder:'.self::class, self::EMAIL, self::PASSWORD));
 
         $transactionManager->transactional(function () use ($operators): void {
             $operator = $operators->getLockedByEmail(new OperatorEmail(self::EMAIL));

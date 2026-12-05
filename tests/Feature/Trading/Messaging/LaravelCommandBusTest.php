@@ -112,7 +112,7 @@ final class LaravelCommandBusTest extends TestCase
     }
 
     /**
-     * @return list<string>
+     * @return array<mixed>
      */
     private function recordedEntities(): array
     {

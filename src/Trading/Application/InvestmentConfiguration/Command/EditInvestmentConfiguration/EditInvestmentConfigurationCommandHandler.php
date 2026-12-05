@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration;
 
 use Psr\Clock\ClockInterface;
-use TradeManeuver\Trading\Application\Audit\AuditContext;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Exception\InvalidInvestmentConfigurationEditException;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
@@ -23,7 +22,6 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedA
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceTolerance;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
-use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorId;
 
 /**
  * Edits an investment configuration in one transaction with the handlers of its domain events. Trade signal evaluation
@@ -49,7 +47,7 @@ final readonly class EditInvestmentConfigurationCommandHandler
     public function handle(EditInvestmentConfigurationCommand $command): void
     {
         $id = new InvestmentConfigurationId($command->investmentConfigurationId);
-        $context = AuditContext::ofOperator(new OperatorId($command->operatorId));
+        $context = $command->auditContext();
         $authorized = $this->authorizedAnalyticsApplications($command->authorizedAnalyticsApplications);
         $registry = $this->analyticsApplicationRegistry->known();
 

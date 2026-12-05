@@ -12,11 +12,10 @@ use Livewire\Component;
 use Livewire\WithPagination;
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
@@ -76,7 +75,7 @@ final class Orders extends Component
         $this->resetErrorBag('approvals.'.$orderId);
     }
 
-    public function approve(string $orderId, ApproveOrderCommandHandler $approveOrder): void
+    public function approve(string $orderId, CommandBusInterface $commandBus): void
     {
         if (! array_key_exists($orderId, $this->approvals)) {
             return;
@@ -85,7 +84,7 @@ final class Orders extends Component
         $newLimitPrice = trim($this->approvals[$orderId]);
 
         try {
-            $approveOrder->handle(new ApproveOrderCommand(
+            $commandBus->dispatch(new ApproveOrderCommand(
                 $orderId,
                 $this->operatorId(),
                 $newLimitPrice === '' ? null : $newLimitPrice,
@@ -108,7 +107,7 @@ final class Orders extends Component
         $this->close($orderId);
     }
 
-    public function refuse(string $orderId, RefuseOrderCommandHandler $refuseOrder): void
+    public function refuse(string $orderId, CommandBusInterface $commandBus): void
     {
         if (! array_key_exists($orderId, $this->refusals)) {
             return;
@@ -116,7 +115,7 @@ final class Orders extends Component
         $note = trim($this->refusals[$orderId]);
 
         try {
-            $refuseOrder->handle(new RefuseOrderCommand($orderId, $this->operatorId(), $note === '' ? null : $note));
+            $commandBus->dispatch(new RefuseOrderCommand($orderId, $this->operatorId(), $note === '' ? null : $note));
         } catch (OrderAlreadyDecidedException) {
             $this->notice = self::ALREADY_DECIDED;
         } catch (UnknownOrderException) {

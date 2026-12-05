@@ -9,7 +9,7 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 /**
  * Runs without a wrapping test transaction, so every write the handler makes is really committed or rolled back.
@@ -47,10 +47,10 @@ final class CreateInvestmentConfigurationAtomicityTest extends TestCase
 
     public function test_a_failing_audit_write_rolls_back_the_investment_configuration(): void
     {
-        $handler = $this->app->make(CreateInvestmentConfigurationCommandHandler::class);
+        $commandBus = $this->app->make(CommandBusInterface::class);
 
         try {
-            $handler->handle(new CreateInvestmentConfigurationCommand(
+            $commandBus->dispatch(new CreateInvestmentConfigurationCommand(
                 'console:trading:create-investment-configuration',
                 'demo-investment',
                 'EUR',

@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Application\Order\Command\RefuseOrder;
 
 use Psr\Clock\ClockInterface;
-use TradeManeuver\Trading\Application\Audit\AuditContext;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
-use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorId;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
@@ -41,10 +39,7 @@ final readonly class RefuseOrderCommandHandler
     public function handle(RefuseOrderCommand $command): void
     {
         $orderId = self::orderIdOf($command->orderId);
-        $context = AuditContext::ofOperator(
-            new OperatorId($command->operatorId),
-            $command->note === null ? [] : ['note' => $command->note],
-        );
+        $context = $command->auditContext();
 
         try {
             $this->transactionManager->transactional(function () use ($orderId, $context): void {

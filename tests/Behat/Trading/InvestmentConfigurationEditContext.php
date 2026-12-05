@@ -10,7 +10,7 @@ use Behat\Hook\BeforeScenario;
 use Behat\Step\When;
 use Illuminate\Support\Facades\DB;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 /**
  * The operator's edits of the investment configuration, through their application command, based on its current
@@ -51,7 +51,7 @@ final class InvestmentConfigurationEditContext implements Context
     private function edit(string $orderAmount, string $tolerance, array $authorizedAnalyticsApplications): void
     {
         $current = DB::table('trading_investment_configurations')->sole();
-        $this->intake->application()->make(EditInvestmentConfigurationCommandHandler::class)->handle(new EditInvestmentConfigurationCommand(
+        $this->intake->application()->make(CommandBusInterface::class)->dispatch(new EditInvestmentConfigurationCommand(
             (string) $current->id,
             (int) $current->version,
             self::OPERATOR_ID,

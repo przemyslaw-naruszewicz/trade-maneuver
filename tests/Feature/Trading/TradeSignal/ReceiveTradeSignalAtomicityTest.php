@@ -9,8 +9,8 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 
 /**
  * Runs without a wrapping test transaction, so every write the handler makes is really committed or rolled back.
@@ -53,7 +53,7 @@ final class ReceiveTradeSignalAtomicityTest extends TestCase
             ->body();
 
         try {
-            $this->app->make(ReceiveTradeSignalCommandHandler::class)->handle(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+            $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
             $this->fail('The outbox write was expected to fail.');
         } catch (QueryException $exception) {
             // The failure must come after the audit record is written, or the rollback of the audit record is not shown.

@@ -20,10 +20,9 @@ use PHPUnit\Framework\Assert;
 use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 
@@ -296,7 +295,7 @@ final class TradeSignalIntakeContext implements Context
 
     private function createInvestmentConfiguration(string $reference, string $orderAmount, string $tolerance, string $analyticsApplication): void
     {
-        $this->application->make(CreateInvestmentConfigurationCommandHandler::class)->handle(new CreateInvestmentConfigurationCommand(
+        $this->application->make(CommandBusInterface::class)->dispatch(new CreateInvestmentConfigurationCommand(
             'behat',
             $reference,
             'EUR',
@@ -316,7 +315,7 @@ final class TradeSignalIntakeContext implements Context
     private function deliver(string $analyticsApplication, string $alias, string $body): void
     {
         $this->bodies[$alias] = $body;
-        $this->lastResult = $this->application->make(ReceiveTradeSignalCommandHandler::class)->handle(
+        $this->lastResult = $this->application->make(CommandBusInterface::class)->dispatch(
             new ReceiveTradeSignalCommand($body, $this->rabbitMqUserOf($analyticsApplication)),
         );
     }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration;
 
-use TradeManeuver\Trading\Application\Audit\AuditContext;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
@@ -48,7 +47,7 @@ final readonly class CreateInvestmentConfigurationCommandHandler
             }
 
             $this->investmentConfigurations->add($investmentConfiguration);
-            $this->domainEvents->dispatch(new AuditContext($command->actor), ...$investmentConfiguration->releaseEvents());
+            $this->domainEvents->dispatch($command->auditContext(), ...$investmentConfiguration->releaseEvents());
         });
     }
 

@@ -10,8 +10,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Psr\Log\LoggerInterface;
 use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommand;
-use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommandHandler;
 use TradeManeuver\Trading\Application\Operator\Exception\InvalidTotpCodeException;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Ui\Http\Request\SubmitOperatorTotpCodeRequest;
 
 /**
@@ -21,7 +21,7 @@ final readonly class OperatorTotpChallengeController
 {
     public function __construct(
         private AuthManager $auth,
-        private ConfirmOperatorTotpCodeCommandHandler $confirmTotpCode,
+        private CommandBusInterface $commandBus,
         private OperatorLoginThrottle $throttle,
         private LoggerInterface $logger,
     ) {}
@@ -52,7 +52,7 @@ final readonly class OperatorTotpChallengeController
         }
 
         try {
-            $this->confirmTotpCode->handle(new ConfirmOperatorTotpCodeCommand($challenge->operatorId, $request->code()));
+            $this->commandBus->dispatch(new ConfirmOperatorTotpCodeCommand($challenge->operatorId, $request->code()));
         } catch (InvalidTotpCodeException $exception) {
             $this->logger->warning('Operator login failed at the TOTP step.', [
                 'operator' => $challenge->operatorId,

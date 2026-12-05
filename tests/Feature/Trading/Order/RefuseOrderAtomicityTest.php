@@ -14,7 +14,7 @@ use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBu
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
@@ -53,7 +53,7 @@ final class RefuseOrderAtomicityTest extends TestCase
 
         $failure = null;
         try {
-            $this->app->make(RefuseOrderCommandHandler::class)->handle(new RefuseOrderCommand(OrderBuilder::ID, self::OPERATOR_ID, 'Refused before the failure.'));
+            $this->app->make(CommandBusInterface::class)->dispatch(new RefuseOrderCommand(OrderBuilder::ID, self::OPERATOR_ID, 'Refused before the failure.'));
         } catch (RuntimeException $caught) {
             $failure = $caught;
         }
