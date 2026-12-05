@@ -31,7 +31,7 @@ final class Operator
         return new self($id, $email, $passwordHash, null, null);
     }
 
-    public static function reconstitute(OperatorId $id, OperatorStateDto $state): self
+    public static function fromStoredState(OperatorId $id, OperatorStateDto $state): self
     {
         return new self(
             $id,

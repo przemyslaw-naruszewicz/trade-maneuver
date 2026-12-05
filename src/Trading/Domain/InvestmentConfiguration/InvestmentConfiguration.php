@@ -82,7 +82,7 @@ final class InvestmentConfiguration
     /**
      * Rebuilds a stored investment configuration without recording domain events.
      */
-    public static function reconstitute(InvestmentConfigurationId $id, InvestmentConfigurationStateDto $state): self
+    public static function fromStoredState(InvestmentConfigurationId $id, InvestmentConfigurationStateDto $state): self
     {
         return new self(
             $id,

@@ -79,7 +79,7 @@ final class TradeSignalTest extends TestCase
     {
         $received = TradeSignalBuilder::received();
 
-        $reconstituted = TradeSignal::reconstitute($received->id(), $received->state());
+        $reconstituted = TradeSignal::fromStoredState($received->id(), $received->state());
 
         $this->assertSame([], $reconstituted->releaseEvents());
         $this->assertSame(TradeSignalBuilder::ID, $reconstituted->id()->toString());
@@ -91,7 +91,7 @@ final class TradeSignalTest extends TestCase
     {
         $rejected = TradeSignalBuilder::rejected();
 
-        $reconstituted = TradeSignal::reconstitute($rejected->id(), $rejected->state());
+        $reconstituted = TradeSignal::fromStoredState($rejected->id(), $rejected->state());
 
         $this->assertSame([], $reconstituted->releaseEvents());
         $this->assertEquals($rejected->state(), $reconstituted->state());
@@ -103,7 +103,7 @@ final class TradeSignalTest extends TestCase
         $this->expectException(InvalidTradeSignalStateException::class);
         $this->expectExceptionMessage('A trade signal without valid content must have a signal outcome.');
 
-        TradeSignal::reconstitute(
+        TradeSignal::fromStoredState(
             new TradeSignalId(TradeSignalBuilder::ID),
             new TradeSignalStateDto(new AnalyticsApplicationId('demo-analytics'), new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT), null, null),
         );

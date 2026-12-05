@@ -118,7 +118,7 @@ final class OperatorTest extends TestCase
             new TotpTimestep(1000),
         );
 
-        $operator = Operator::reconstitute(new OperatorId(self::ID), $state);
+        $operator = Operator::fromStoredState(new OperatorId(self::ID), $state);
 
         $this->assertEquals($state, $operator->state());
         $this->expectException(TotpCodeAlreadyUsedException::class);

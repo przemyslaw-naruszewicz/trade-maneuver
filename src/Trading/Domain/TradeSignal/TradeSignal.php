@@ -87,7 +87,7 @@ final class TradeSignal
      *
      * @throws InvalidTradeSignalStateException
      */
-    public static function reconstitute(TradeSignalId $id, TradeSignalStateDto $state): self
+    public static function fromStoredState(TradeSignalId $id, TradeSignalStateDto $state): self
     {
         return new self($id, $state->source, $state->receivedAt, $state->content, $state->outcome);
     }

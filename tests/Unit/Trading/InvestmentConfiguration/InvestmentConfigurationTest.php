@@ -95,7 +95,7 @@ final class InvestmentConfigurationTest extends TestCase
     {
         $created = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
 
-        $reconstituted = InvestmentConfiguration::reconstitute($created->id(), $created->state());
+        $reconstituted = InvestmentConfiguration::fromStoredState($created->id(), $created->state());
 
         $this->assertSame([], $reconstituted->releaseEvents());
         $this->assertSame(InvestmentConfigurationBuilder::ID, $reconstituted->id()->toString());
@@ -106,7 +106,7 @@ final class InvestmentConfigurationTest extends TestCase
     {
         $this->expectException(OrderAmountCurrencyMismatchException::class);
 
-        InvestmentConfiguration::reconstitute(
+        InvestmentConfiguration::fromStoredState(
             new InvestmentConfigurationId(InvestmentConfigurationBuilder::ID),
             new InvestmentConfigurationStateDto(
                 new InvestmentConfigurationRef('demo-investment'),

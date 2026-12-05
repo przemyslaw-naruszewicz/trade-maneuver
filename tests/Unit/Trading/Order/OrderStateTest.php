@@ -94,7 +94,7 @@ final class OrderStateTest extends TestCase
     {
         $created = OrderBuilder::awaitingApproval();
 
-        $reconstituted = Order::reconstitute($created->id(), $created->state());
+        $reconstituted = Order::fromStoredState($created->id(), $created->state());
 
         $this->assertSame([], $reconstituted->releaseEvents());
         $this->assertSame(OrderBuilder::ID, $reconstituted->id()->toString());
@@ -119,7 +119,7 @@ final class OrderStateTest extends TestCase
         $refused = OrderBuilder::awaitingApproval();
         $refused->refuse(new DateTimeImmutable('2026-11-09T11:00:00.250000Z'));
 
-        $reconstituted = Order::reconstitute($refused->id(), $refused->state());
+        $reconstituted = Order::fromStoredState($refused->id(), $refused->state());
 
         $this->assertSame([], $reconstituted->releaseEvents());
         $this->assertSame(OrderStatus::RefusedByOperator, $reconstituted->state()->status);

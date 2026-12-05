@@ -105,7 +105,7 @@ final class Order
     /**
      * Rebuilds a stored order without recording domain events.
      */
-    public static function reconstitute(OrderId $id, OrderStateDto $state): self
+    public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
         return new self(
             $id,
