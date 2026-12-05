@@ -102,7 +102,7 @@ final class ApproveOrderAtomicityTest extends TestCase
     /**
      * The actions of the order's audit records other than its creation.
      *
-     * @return list<string>
+     * @return array<int, mixed>
      */
     private function auditedDecisions(): array
     {

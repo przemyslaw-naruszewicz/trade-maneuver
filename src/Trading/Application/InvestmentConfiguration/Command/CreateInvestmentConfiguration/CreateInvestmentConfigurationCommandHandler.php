@@ -30,25 +30,27 @@ final readonly class CreateInvestmentConfigurationCommandHandler
 
     public function handle(CreateInvestmentConfigurationCommand $command): void
     {
-        $reference = new InvestmentConfigurationRef($command->reference);
-        $investmentConfiguration = InvestmentConfiguration::create(
-            $this->investmentConfigurations->nextIdentity(),
-            $reference,
-            InvestmentConfigurationCurrency::fromCode($command->currency),
-            new BrokerageAccount($command->brokerageAccount),
-            OrderAmount::of($command->orderAmount, $command->orderAmountCurrency),
-            LimitPriceTolerance::fromPercentage($command->limitPriceTolerance),
-            $this->authorizedAnalyticsApplications($command->authorizedAnalyticsApplications),
-            $this->analyticsApplicationRegistry->known(),
-        );
+        $registry = $this->analyticsApplicationRegistry->known();
 
-        $this->transactionManager->transactional(function () use ($investmentConfiguration, $reference, $command): void {
+        // Created inside the transaction, so that a retried attempt creates a fresh investment configuration.
+        $this->transactionManager->transactional(function () use ($command, $registry): void {
+            $reference = new InvestmentConfigurationRef($command->reference);
+            $newInvestmentConfiguration = InvestmentConfiguration::create(
+                $this->investmentConfigurations->nextIdentity(),
+                $reference,
+                InvestmentConfigurationCurrency::fromCode($command->currency),
+                new BrokerageAccount($command->brokerageAccount),
+                OrderAmount::of($command->orderAmount, $command->orderAmountCurrency),
+                LimitPriceTolerance::fromPercentage($command->limitPriceTolerance),
+                $this->authorizedAnalyticsApplications($command->authorizedAnalyticsApplications),
+                $registry,
+            );
             if ($this->investmentConfigurations->existsWithReference($reference)) {
                 throw InvestmentConfigurationRefAlreadyUsedException::forReference($reference);
             }
 
-            $this->investmentConfigurations->add($investmentConfiguration);
-            $this->domainEvents->dispatch(new AuditContext($command->actor), ...$investmentConfiguration->releaseEvents());
+            $this->investmentConfigurations->add($newInvestmentConfiguration->investmentConfiguration);
+            $this->domainEvents->dispatch(new AuditContext($command->actor), $newInvestmentConfiguration->event);
         });
     }
 

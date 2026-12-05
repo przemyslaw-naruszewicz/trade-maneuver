@@ -45,7 +45,6 @@ final class OrderRepositoryTest extends TestCase
 
         $this->assertSame(OrderBuilder::ID, $reloaded->id()->toString());
         $this->assertEquals($order->state(), $reloaded->state());
-        $this->assertSame([], $reloaded->releaseEvents());
         $row = DB::table('trading_orders')->sole();
         $this->assertSame(TradeSignalBuilder::ID, $row->trade_signal_id);
         $this->assertSame(InvestmentConfigurationBuilder::ID, $row->investment_configuration_id);
@@ -144,7 +143,7 @@ final class OrderRepositoryTest extends TestCase
             OrderBuilder::settings($orderAmount, $limitPriceTolerance),
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
-        );
+        )->newOrder?->order;
         $this->assertNotNull($order);
 
         return $order;

@@ -42,7 +42,6 @@ final class TradeSignalRepositoryTest extends TestCase
         $reloaded = $repository->get($received->id());
 
         $this->assertEquals($received->state(), $reloaded->state());
-        $this->assertSame([], $reloaded->releaseEvents());
         $this->assertTrue($reloaded->awaitsEvaluation());
         $row = DB::table('trading_trade_signals')->sole();
         $this->assertSame('0.85', $row->confidence);
@@ -70,7 +69,7 @@ final class TradeSignalRepositoryTest extends TestCase
                 UtcTimestamp::fromString('2026-11-10T16:00:00Z'),
             ),
             new \DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
-        );
+        )->tradeSignal;
 
         $repository->add($received);
         $reloaded = $repository->get($received->id());
@@ -92,7 +91,6 @@ final class TradeSignalRepositoryTest extends TestCase
 
         $this->assertEquals($rejected->state(), $reloaded->state());
         $this->assertEquals($rejected->outcome(), $reloaded->outcome());
-        $this->assertSame([], $reloaded->releaseEvents());
         $row = DB::table('trading_trade_signals')->sole();
         $this->assertSame('SignalRejected', $row->outcome);
         $this->assertNull($row->issued_at);
@@ -109,7 +107,6 @@ final class TradeSignalRepositoryTest extends TestCase
         $reloaded = $repository->get($declined->id());
 
         $this->assertEquals($declined->state(), $reloaded->state());
-        $this->assertSame([], $reloaded->releaseEvents());
         $row = DB::table('trading_trade_signals')->sole();
         $this->assertSame('SignalDeclined', $row->outcome);
         $this->assertSame('UnsupportedDirection', $row->outcome_reason);

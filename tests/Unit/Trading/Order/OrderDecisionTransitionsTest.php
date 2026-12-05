@@ -12,8 +12,6 @@ use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use Throwable;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
-use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
-use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
@@ -28,14 +26,13 @@ final class OrderDecisionTransitionsTest extends TestCase
 
     public function test_an_order_awaiting_approval_can_be_approved(): void
     {
-        $order = $this->orderAwaitingApproval();
+        $order = OrderBuilder::awaitingApproval();
 
         $event = $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::DECIDED_AT));
 
         $state = $order->state();
         $this->assertSame(OrderStatus::Approved, $state->status);
         $this->assertNull($state->endedAt, 'An approved order has not ended.');
-        $this->assertInstanceOf(OrderApproved::class, $event);
         $this->assertSame(OrderBuilder::ID, $event->id->toString());
         $this->assertSame(TradeSignalBuilder::ID, $event->tradeSignalId->toString());
         $this->assertSame('10.20', $event->previousLimitPrice->amount());
@@ -47,7 +44,7 @@ final class OrderDecisionTransitionsTest extends TestCase
 
     public function test_an_order_awaiting_approval_can_be_refused_which_ends_it(): void
     {
-        $order = $this->orderAwaitingApproval();
+        $order = OrderBuilder::awaitingApproval();
 
         $event = $order->refuse(new DateTimeImmutable(self::DECIDED_AT));
 
@@ -57,7 +54,6 @@ final class OrderDecisionTransitionsTest extends TestCase
         $this->assertSame(98, $state->quantity->units());
         $this->assertNotNull($state->endedAt);
         $this->assertSame(self::DECIDED_AT, $state->endedAt->format('Y-m-d\TH:i:s.u\Z'));
-        $this->assertInstanceOf(OrderRefused::class, $event);
         $this->assertSame(OrderBuilder::ID, $event->id->toString());
         $this->assertSame(TradeSignalBuilder::ID, $event->tradeSignalId->toString());
         $this->assertSame('10.20', $event->limitPrice->amount());
@@ -66,7 +62,7 @@ final class OrderDecisionTransitionsTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{Closure(Order): void, Closure(Order): void}>
+     * @return iterable<string, array{Closure(Order): object, Closure(Order): object}>
      */
     public static function decisionsAfterADecision(): iterable
     {
@@ -80,15 +76,14 @@ final class OrderDecisionTransitionsTest extends TestCase
     }
 
     /**
-     * @param  Closure(Order): void  $firstDecision
-     * @param  Closure(Order): void  $secondDecision
+     * @param  Closure(Order): object  $firstDecision
+     * @param  Closure(Order): object  $secondDecision
      */
     #[DataProvider('decisionsAfterADecision')]
     public function test_an_order_that_is_no_longer_awaiting_approval_cannot_be_decided_again(Closure $firstDecision, Closure $secondDecision): void
     {
-        $order = $this->orderAwaitingApproval();
+        $order = OrderBuilder::awaitingApproval();
         $firstDecision($order);
-        $order->releaseEvents();
         $decided = $order->state();
 
         $refusal = null;
@@ -100,14 +95,5 @@ final class OrderDecisionTransitionsTest extends TestCase
 
         $this->assertInstanceOf(OrderNotAwaitingApprovalException::class, $refusal);
         $this->assertEquals($decided, $order->state());
-        $this->assertSame([], $order->releaseEvents());
-    }
-
-    private function orderAwaitingApproval(): Order
-    {
-        $order = OrderBuilder::awaitingApproval();
-        $order->releaseEvents();
-
-        return $order;
     }
 }

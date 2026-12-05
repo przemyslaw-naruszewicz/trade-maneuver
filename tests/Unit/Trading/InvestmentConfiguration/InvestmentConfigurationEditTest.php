@@ -64,7 +64,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_rejects_a_limit_price_tolerance_outside_0_to_5_percent_and_changes_nothing(string $percentage): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->assertRejected(
             InvalidLimitPriceToleranceException::class,
@@ -103,7 +102,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_rejects_an_order_amount_that_is_not_greater_than_zero_in_eur_with_two_decimal_places_and_changes_nothing(string $exception, Closure $orderAmount): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->assertRejected(
             $exception,
@@ -135,7 +133,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_rejects_an_analytics_application_outside_the_registry_and_changes_nothing(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->assertRejected(
             UnknownAnalyticsApplicationException::class,
@@ -168,10 +165,9 @@ final class InvestmentConfigurationEditTest extends TestCase
         }
     }
 
-    public function test_an_edit_records_one_investment_configuration_edited_event_with_the_previous_and_the_new_values(): void
+    public function test_an_edit_returns_one_investment_configuration_edited_event_with_the_previous_and_the_new_values(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $event = $this->edit(
             $investmentConfiguration,
@@ -196,7 +192,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_that_changes_only_the_limit_price_tolerance_marks_only_that_change(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->assertNull($this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('1.5')), '1.5 % is the stored 1.50 %, so nothing changed.');
         $event = $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('2.00'));
@@ -207,10 +202,9 @@ final class InvestmentConfigurationEditTest extends TestCase
         $this->assertFalse($event->authorizedAnalyticsApplicationsChanged());
     }
 
-    public function test_an_edit_that_changes_nothing_records_no_event(): void
+    public function test_an_edit_that_changes_nothing_returns_no_event(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $event = $this->edit($investmentConfiguration, orderAmount: OrderAmount::of('200', 'EUR'));
 
@@ -228,7 +222,7 @@ final class InvestmentConfigurationEditTest extends TestCase
         ?LimitPriceTolerance $tolerance = null,
         ?AuthorizedAnalyticsApplications $authorized = null,
         ?KnownAnalyticsApplications $registry = null,
-    ): ?object {
+    ): ?InvestmentConfigurationEdited {
         return $investmentConfiguration->edit(
             $orderAmount ?? OrderAmount::of('200.00', 'EUR'),
             $tolerance ?? LimitPriceTolerance::fromPercentage('1.50'),
@@ -248,7 +242,7 @@ final class InvestmentConfigurationEditTest extends TestCase
 
     /**
      * @param  class-string<InvestmentConfigurationException>  $exception
-     * @param  Closure(): void  $edit
+     * @param  Closure(): ?InvestmentConfigurationEdited  $edit
      */
     private function assertRejected(string $exception, Closure $edit, InvestmentConfiguration $investmentConfiguration): void
     {
@@ -262,6 +256,5 @@ final class InvestmentConfigurationEditTest extends TestCase
 
         $this->assertInstanceOf($exception, $thrown);
         $this->assertEquals($before, $investmentConfiguration->state());
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
     }
 }

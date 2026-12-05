@@ -21,6 +21,7 @@ use TradeManeuver\Trading\Application\Port\TradeSignalEvaluationQueueInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
+use TradeManeuver\Trading\Domain\TradeSignal\NewTradeSignal;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\TradeSignal;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\ContractViolation;
@@ -99,15 +100,15 @@ final readonly class ReceiveTradeSignalCommandHandler
 
     private function process(TradeSignalId $id, AnalyticsApplicationId $source, TradeSignalMessage $message, DateTimeImmutable $receivedAt): void
     {
-        $tradeSignal = $this->tradeSignalOf($id, $source, $message, $receivedAt);
-        $this->tradeSignals->add($tradeSignal);
-        $this->domainEvents->dispatch(AuditContext::ofAnalyticsApplication($source, $message->metadata()), ...$tradeSignal->releaseEvents());
-        if ($tradeSignal->awaitsEvaluation()) {
+        $newTradeSignal = $this->tradeSignalOf($id, $source, $message, $receivedAt);
+        $this->tradeSignals->add($newTradeSignal->tradeSignal);
+        $this->domainEvents->dispatch(AuditContext::ofAnalyticsApplication($source, $message->metadata()), $newTradeSignal->event);
+        if ($newTradeSignal->tradeSignal->awaitsEvaluation()) {
             $this->evaluationQueue->enqueue($id);
         }
     }
 
-    private function tradeSignalOf(TradeSignalId $id, AnalyticsApplicationId $source, TradeSignalMessage $message, DateTimeImmutable $receivedAt): TradeSignal
+    private function tradeSignalOf(TradeSignalId $id, AnalyticsApplicationId $source, TradeSignalMessage $message, DateTimeImmutable $receivedAt): NewTradeSignal
     {
         $content = (new TradeSignalContentTranslator)->translate($message->fields() ?? []);
         $violations = $content instanceof TradeSignalContent ? $this->authorizationViolations($content, $source) : $content;

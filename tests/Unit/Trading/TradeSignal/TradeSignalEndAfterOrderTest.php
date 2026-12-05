@@ -27,7 +27,6 @@ final class TradeSignalEndAfterOrderTest extends TestCase
     public function test_an_order_refused_by_the_operator_declines_its_trade_signal_with_the_reason_refused_by_operator(): void
     {
         $tradeSignal = TradeSignalBuilder::received();
-        $tradeSignal->releaseEvents();
 
         $event = $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT));
 
@@ -58,7 +57,6 @@ final class TradeSignalEndAfterOrderTest extends TestCase
     public function test_an_order_status_without_a_signal_outcome_is_refused(OrderStatus $status): void
     {
         $tradeSignal = TradeSignalBuilder::received();
-        $tradeSignal->releaseEvents();
 
         $this->expectException(InvalidTradeSignalStateException::class);
 
@@ -66,7 +64,6 @@ final class TradeSignalEndAfterOrderTest extends TestCase
             $tradeSignal->endAfterOrder($status, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT));
         } finally {
             $this->assertNull($tradeSignal->outcome());
-            $this->assertSame([], $tradeSignal->releaseEvents());
         }
     }
 
@@ -74,7 +71,6 @@ final class TradeSignalEndAfterOrderTest extends TestCase
     {
         $tradeSignal = TradeSignalBuilder::rejected();
         $outcome = $tradeSignal->outcome();
-        $tradeSignal->releaseEvents();
 
         $this->expectException(InvalidTradeSignalStateException::class);
 
@@ -82,7 +78,6 @@ final class TradeSignalEndAfterOrderTest extends TestCase
             $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId('019a5a6e-0000-7000-8000-0000000000b2'), new DateTimeImmutable(self::ENDED_AT));
         } finally {
             $this->assertSame($outcome, $tradeSignal->outcome());
-            $this->assertSame([], $tradeSignal->releaseEvents());
         }
     }
 }

@@ -20,6 +20,7 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
+use TradeManeuver\Trading\Domain\Order\NewOrder;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
@@ -74,6 +75,7 @@ final class OrderStateTest extends TestCase
         yield 'created event' => [OrderCreated::class];
         yield 'approved event' => [OrderApproved::class];
         yield 'refused event' => [OrderRefused::class];
+        yield 'new order with its creation event' => [NewOrder::class];
         yield 'identity' => [OrderId::class];
         yield 'limit price' => [LimitPrice::class];
         yield 'quantity' => [OrderQuantity::class];
@@ -91,13 +93,12 @@ final class OrderStateTest extends TestCase
         $this->assertTrue((new ReflectionClass($type))->isReadOnly(), $type.' must be a readonly class.');
     }
 
-    public function test_rebuilding_keeps_the_stored_state_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state(): void
     {
         $created = OrderBuilder::awaitingApproval();
 
         $rebuilt = Order::fromStoredState($created->id(), $created->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertSame(OrderBuilder::ID, $rebuilt->id()->toString());
         $this->assertEquals($created->state(), $rebuilt->state());
     }
@@ -122,7 +123,6 @@ final class OrderStateTest extends TestCase
 
         $rebuilt = Order::fromStoredState($refused->id(), $refused->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertSame(OrderStatus::RefusedByOperator, $rebuilt->state()->status);
         $this->assertSame('2026-11-09T11:00:00.250000Z', $rebuilt->state()->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
         $this->assertEquals($refused->state(), $rebuilt->state());
@@ -139,14 +139,13 @@ final class OrderStateTest extends TestCase
     }
 
     #[DataProvider('storedStatesTheOrderProduces')]
-    public function test_a_stored_state_the_order_produces_rebuilds_without_domain_events(OrderStatus $status, ?string $endedAt): void
+    public function test_a_stored_state_the_order_produces_rebuilds(OrderStatus $status, ?string $endedAt): void
     {
         $state = self::storedState($status, $endedAt);
 
         $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), $state);
 
         $this->assertEquals($state, $rebuilt->state());
-        $this->assertSame([], $rebuilt->releaseEvents());
     }
 
     /**

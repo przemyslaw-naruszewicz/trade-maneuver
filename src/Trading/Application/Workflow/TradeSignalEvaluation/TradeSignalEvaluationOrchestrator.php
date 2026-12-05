@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation;
 
-use LogicException;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use TradeManeuver\Trading\Application\Audit\AuditContext;
@@ -76,8 +75,8 @@ final readonly class TradeSignalEvaluationOrchestrator
 
         $progress = $this->evaluations->progressOf($id);
         if (! $progress->hasPassed(EvaluationStep::ValidityAndDirection)) {
-            $tradeSignal->evaluateValidityAndDirection($this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
-            $this->complete($tradeSignal, $progress, EvaluationStep::ValidityAndDirection);
+            $declined = $tradeSignal->evaluateValidityAndDirection($this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
+            $this->complete($tradeSignal, $declined, $progress, EvaluationStep::ValidityAndDirection);
         }
 
         if (! $tradeSignal->awaitsEvaluation() || $progress->hasPassed(EvaluationStep::InstrumentChecks)) {
@@ -97,8 +96,8 @@ final readonly class TradeSignalEvaluationOrchestrator
         }
 
         $investmentConfiguration = $this->investmentConfigurationOf($tradeSignal);
-        $tradeSignal->checkInstrument($listing, $investmentConfiguration->currency(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
-        $this->complete($tradeSignal, $progress, EvaluationStep::InstrumentChecks);
+        $ended = $tradeSignal->checkInstrument($listing, $investmentConfiguration->currency(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
+        $this->complete($tradeSignal, $ended, $progress, EvaluationStep::InstrumentChecks);
         if ($tradeSignal->awaitsEvaluation()) {
             $this->logger->info('A trade signal passed the instrument checks and awaits order creation.', ['signalId' => $id->toString()]);
         }
@@ -118,21 +117,22 @@ final readonly class TradeSignalEvaluationOrchestrator
         }
 
         $investmentConfiguration = $this->investmentConfigurationOf($tradeSignal);
-        $order = $tradeSignal->createOrder(
+        $result = $tradeSignal->createOrder(
             $this->orders->nextIdentity(),
             $investmentConfiguration->id(),
             $investmentConfiguration->orderSettings(),
             $this->tradeSignals->nextOutcomeIdentity(),
             $this->clock->now(),
         );
-        if ($order === null) {
-            $this->complete($tradeSignal, $progress, EvaluationStep::OrderCreation);
+        $newOrder = $result->newOrder;
+        if ($newOrder === null) {
+            $this->complete($tradeSignal, $result->declined, $progress, EvaluationStep::OrderCreation);
 
             return;
         }
 
-        $this->orders->add($order);
-        $this->domainEvents->dispatch(AuditContext::ofTradeManeuver(), ...$order->releaseEvents());
+        $this->orders->add($newOrder->order);
+        $this->domainEvents->dispatch(AuditContext::ofTradeManeuver(), $newOrder->event);
         $progress->pass(EvaluationStep::OrderCreation, $this->clock->now());
         $this->evaluations->save($progress);
     }
@@ -146,18 +146,15 @@ final readonly class TradeSignalEvaluationOrchestrator
     }
 
     /**
-     * Saves the trade signal after a step and dispatches its signal outcome, or records the passed step.
+     * Saves the trade signal after a step and dispatches the event of its signal outcome, or records the passed step
+     * when the step returned none.
      */
-    private function complete(TradeSignal $tradeSignal, TradeSignalEvaluationProgress $progress, EvaluationStep $step): void
+    private function complete(TradeSignal $tradeSignal, TradeSignalRejected|TradeSignalDeclined|null $ended, TradeSignalEvaluationProgress $progress, EvaluationStep $step): void
     {
         $this->tradeSignals->save($tradeSignal);
-        $events = $tradeSignal->releaseEvents();
-        foreach ($events as $event) {
-            if (! $event instanceof TradeSignalDeclined && ! $event instanceof TradeSignalRejected) {
-                throw new LogicException(sprintf('An evaluation step records only signal outcomes, not %s.', $event::class));
-            }
+        if ($ended !== null) {
+            $this->domainEvents->dispatch(AuditContext::ofTradeManeuver(), $ended);
         }
-        $this->domainEvents->dispatch(AuditContext::ofTradeManeuver(), ...$events);
 
         if ($tradeSignal->awaitsEvaluation()) {
             $progress->pass($step, $this->clock->now());

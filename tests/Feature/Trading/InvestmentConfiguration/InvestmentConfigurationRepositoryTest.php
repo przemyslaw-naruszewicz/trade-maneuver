@@ -48,7 +48,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
                 new AnalyticsApplicationId('demo-research'),
                 new AnalyticsApplicationId('demo-analytics'),
             ),
-        );
+        )->investmentConfiguration;
 
         $repository->add($investmentConfiguration);
         $reloaded = $repository->get($investmentConfiguration->id());
@@ -62,7 +62,6 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
         $this->assertSame('EUR', $state->orderAmount->currency()->getCurrencyCode());
         $this->assertSame('4.99', $state->limitPriceTolerance->toString());
         $this->assertSame(['demo-analytics', 'demo-research'], $state->authorizedAnalyticsApplications->identifiers());
-        $this->assertSame([], $reloaded->releaseEvents());
     }
 
     public function test_amounts_are_stored_in_exact_numeric_columns(): void
@@ -76,7 +75,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
             LimitPriceTolerance::fromPercentage('4.99'),
             AuthorizedAnalyticsApplications::of(),
             KnownAnalyticsApplications::of(),
-        ));
+        )->investmentConfiguration);
 
         $stored = DB::selectOne(<<<'SQL'
             SELECT pg_typeof(order_amount)::text AS order_amount_type, order_amount::text AS order_amount,
@@ -102,7 +101,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
             LimitPriceTolerance::fromPercentage('1.50'),
             AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
             KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
-        );
+        )->investmentConfiguration;
         $repository->add($investmentConfiguration);
 
         $found = $repository->findByReference(new InvestmentConfigurationRef('demo-investment'));

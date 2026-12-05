@@ -14,6 +14,8 @@ use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
+use TradeManeuver\Trading\Domain\TradeSignal\NewTradeSignal;
+use TradeManeuver\Trading\Domain\TradeSignal\OrderCreationResult;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Confidence;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\ContractViolation;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\ContractViolations;
@@ -60,6 +62,8 @@ final class TradeSignalStateTest extends TestCase
         yield 'state DTO' => [TradeSignalStateDto::class];
         yield 'received event' => [TradeSignalReceived::class];
         yield 'rejected event' => [TradeSignalRejected::class];
+        yield 'new trade signal with its intake event' => [NewTradeSignal::class];
+        yield 'result of order creation' => [OrderCreationResult::class];
         yield 'identity' => [TradeSignalId::class];
         yield 'content' => [TradeSignalContent::class];
         yield 'timestamp' => [UtcTimestamp::class];

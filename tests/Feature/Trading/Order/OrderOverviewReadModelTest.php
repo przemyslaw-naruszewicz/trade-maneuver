@@ -93,7 +93,7 @@ final class OrderOverviewReadModelTest extends TestCase
             new AnalyticsApplicationId('demo-analytics'),
             TradeSignalBuilder::content(validUntil: $validUntil),
             new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
-        );
+        )->tradeSignal;
         $this->app->make(TradeSignalRepositoryInterface::class)->add($tradeSignal);
         $order = $tradeSignal->createOrder(
             new OrderId($orderId),
@@ -101,7 +101,7 @@ final class OrderOverviewReadModelTest extends TestCase
             OrderBuilder::settings(),
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
-        );
+        )->newOrder?->order;
         $this->assertInstanceOf(Order::class, $order);
         $this->app->make(OrderRepositoryInterface::class)->add($order);
     }

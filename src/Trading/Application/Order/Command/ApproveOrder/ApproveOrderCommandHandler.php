@@ -54,9 +54,9 @@ final readonly class ApproveOrderCommandHandler
                 $order = $this->orders->get($orderId);
                 $newLimitPrice = $newLimitPriceAmount === null ? null : LimitPrice::of($newLimitPriceAmount, $order->limitPrice()->currencyCode());
                 $validUntil = $this->tradeSignals->get($order->tradeSignalId())->validUntil();
-                $order->approve($newLimitPrice, $validUntil, $this->clock->now());
+                $approved = $order->approve($newLimitPrice, $validUntil, $this->clock->now());
                 $this->orders->save($order);
-                $this->domainEvents->dispatch($context, ...$order->releaseEvents());
+                $this->domainEvents->dispatch($context, $approved);
             });
         } catch (OrderNotAwaitingApprovalException|OrderChangedConcurrentlyException $decidedFirst) {
             throw OrderAlreadyDecidedException::forOrder($orderId, $decidedFirst);

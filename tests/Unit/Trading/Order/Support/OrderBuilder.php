@@ -43,15 +43,15 @@ final class OrderBuilder
      */
     public static function awaitingApproval(string $id = self::ID): Order
     {
-        $order = TradeSignalBuilder::received(referencePrice: '10.00')->createOrder(
+        $newOrder = TradeSignalBuilder::received(referencePrice: '10.00')->createOrder(
             new OrderId($id),
             new InvestmentConfigurationId(InvestmentConfigurationBuilder::ID),
             self::settings(),
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(self::CREATED_AT),
-        );
-        assert($order instanceof Order);
+        )->newOrder;
+        assert($newOrder !== null);
 
-        return $order;
+        return $newOrder->order;
     }
 }

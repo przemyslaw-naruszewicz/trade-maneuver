@@ -24,7 +24,6 @@ use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
-use TradeManeuver\Trading\Domain\TradeSignal\OrderCreationResult;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
@@ -65,7 +64,6 @@ final class OrderCreationTest extends TestCase
     {
         // An order amount of 1000.00 EUR buys no unit at the limit price 1000.01 EUR.
         $tradeSignal = TradeSignalBuilder::received(referencePrice: '1000.01');
-        $tradeSignal->releaseEvents();
 
         $result = $tradeSignal->createOrder(
             new OrderId(OrderBuilder::ID),
@@ -74,8 +72,6 @@ final class OrderCreationTest extends TestCase
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
         );
-
-        $this->assertInstanceOf(OrderCreationResult::class, $result);
         $this->assertNull($result->newOrder);
         $this->assertFalse($tradeSignal->awaitsEvaluation());
         $outcome = $tradeSignal->outcome();
@@ -101,8 +97,6 @@ final class OrderCreationTest extends TestCase
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
         );
-
-        $this->assertInstanceOf(OrderCreationResult::class, $result);
         $this->assertNull($result->declined);
         $this->assertNotNull($result->newOrder);
         $order = $result->newOrder->order;
@@ -132,7 +126,6 @@ final class OrderCreationTest extends TestCase
     public function test_creating_the_order_leaves_the_trade_signal_without_a_signal_outcome(): void
     {
         $tradeSignal = TradeSignalBuilder::received(referencePrice: '1000.00');
-        $tradeSignal->releaseEvents();
 
         $result = $tradeSignal->createOrder(
             new OrderId(OrderBuilder::ID),
@@ -141,8 +134,6 @@ final class OrderCreationTest extends TestCase
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
         );
-
-        $this->assertInstanceOf(OrderCreationResult::class, $result);
         $this->assertNull($result->declined);
         $this->assertSame(1, $result->newOrder?->order->state()->quantity->units());
         $this->assertTrue($tradeSignal->awaitsEvaluation());
@@ -163,7 +154,7 @@ final class OrderCreationTest extends TestCase
         );
     }
 
-    private static function createAwaitingApproval(LimitPrice $limitPrice, OrderSettings $settings): ?object
+    private static function createAwaitingApproval(LimitPrice $limitPrice, OrderSettings $settings): ?NewOrder
     {
         return Order::createAwaitingApproval(
             new OrderId(OrderBuilder::ID),

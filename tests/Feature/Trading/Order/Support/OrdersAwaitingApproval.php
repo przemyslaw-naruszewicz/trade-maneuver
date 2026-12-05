@@ -61,7 +61,7 @@ trait OrdersAwaitingApproval
                 UtcTimestamp::fromString($validUntil),
             ),
             new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
-        );
+        )->tradeSignal;
         $tradeSignals->add($tradeSignal);
         $order = $tradeSignal->createOrder(
             new OrderId(Str::uuid7()->toString()),
@@ -69,7 +69,7 @@ trait OrdersAwaitingApproval
             OrderBuilder::settings(),
             $tradeSignals->nextOutcomeIdentity(),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
-        );
+        )->newOrder?->order;
         $this->assertInstanceOf(Order::class, $order);
         $this->app->make(OrderRepositoryInterface::class)->add($order);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Trading\InvestmentConfiguration\Support;
 
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\NewInvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAccount;
@@ -54,22 +55,13 @@ final class InvestmentConfigurationBuilder
 
     public function create(): InvestmentConfiguration
     {
-        return InvestmentConfiguration::create(
-            new InvestmentConfigurationId(self::ID),
-            new InvestmentConfigurationRef('demo-investment'),
-            InvestmentConfigurationCurrency::fromCode('EUR'),
-            new BrokerageAccount('DEMO-ACCOUNT-1'),
-            $this->orderAmount,
-            LimitPriceTolerance::fromPercentage('1.50'),
-            $this->authorizedAnalyticsApplications,
-            KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
-        );
+        return $this->createNew()->investmentConfiguration;
     }
 
     /**
      * The investment configuration together with the event of its creation.
      */
-    public function createNew(): object
+    public function createNew(): NewInvestmentConfiguration
     {
         return InvestmentConfiguration::create(
             new InvestmentConfigurationId(self::ID),

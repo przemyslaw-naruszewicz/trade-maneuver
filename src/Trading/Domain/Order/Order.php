@@ -31,9 +31,6 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
  */
 final class Order
 {
-    /** @var list<OrderCreated|OrderApproved|OrderRefused> */
-    private array $recordedEvents = [];
-
     private function __construct(
         private readonly OrderId $id,
         private readonly TradeSignalId $tradeSignalId,
@@ -54,7 +51,7 @@ final class Order
      * Creates a buy order that awaits the operator's approval, with no execution progress yet. Its order quantity is
      * the largest whole number of units that the order amount of the settings buys at the limit price.
      *
-     * @return self|null the order, or null when the order amount buys no unit at the limit price
+     * @return NewOrder|null the order with `OrderCreated`, or null when the order amount buys no unit at the limit price
      *
      * @throws InvalidOrderValueException when the limit price is not in the currency of the order amount
      */
@@ -66,7 +63,7 @@ final class Order
         LimitPrice $limitPrice,
         OrderSettings $settings,
         DateTimeImmutable $createdAt,
-    ): ?self {
+    ): ?NewOrder {
         $units = $limitPrice->unitsAffordableWith($settings->orderAmount);
         if ($units === 0) {
             return null;
@@ -87,7 +84,7 @@ final class Order
             null,
             1,
         );
-        $order->recordedEvents[] = new OrderCreated(
+        $created = new OrderCreated(
             $id,
             $tradeSignalId,
             $investmentConfigurationId,
@@ -100,11 +97,11 @@ final class Order
             $createdAt,
         );
 
-        return $order;
+        return new NewOrder($order, $created);
     }
 
     /**
-     * Rebuilds a stored order without recording domain events. Only a terminal status has an end time.
+     * Rebuilds a stored order, which produces no domain event. Only a terminal status has an end time.
      *
      * @throws InvalidOrderStateException when the stored state is one the order's behavior never produces
      */
@@ -190,7 +187,7 @@ final class Order
      * @throws InvalidOrderValueException when the new limit price is in another currency
      * @throws ApprovalLeavesZeroQuantityException
      */
-    public function approve(?LimitPrice $newLimitPrice, DateTimeImmutable $validUntil, DateTimeImmutable $approvedAt): void
+    public function approve(?LimitPrice $newLimitPrice, DateTimeImmutable $validUntil, DateTimeImmutable $approvedAt): OrderApproved
     {
         $this->ensureAwaitingApproval();
         if ($approvedAt >= $validUntil) {
@@ -207,7 +204,8 @@ final class Order
             $this->limitPrice = $newLimitPrice;
         }
         $this->status = OrderStatus::Approved;
-        $this->recordedEvents[] = new OrderApproved(
+
+        return new OrderApproved(
             $this->id,
             $this->tradeSignalId,
             $previousLimitPrice,
@@ -223,27 +221,13 @@ final class Order
      *
      * @throws OrderNotAwaitingApprovalException
      */
-    public function refuse(DateTimeImmutable $refusedAt): void
+    public function refuse(DateTimeImmutable $refusedAt): OrderRefused
     {
         $this->ensureAwaitingApproval();
         $this->status = OrderStatus::RefusedByOperator;
         $this->endedAt = $refusedAt;
-        $this->recordedEvents[] = new OrderRefused($this->id, $this->tradeSignalId, $this->limitPrice, $this->quantity, $refusedAt);
-    }
 
-    /**
-     * Each transition records one event, so a mutant that keeps just the first event is equivalent.
-     *
-     * @infection-ignore-all
-     *
-     * @return list<OrderCreated|OrderApproved|OrderRefused>
-     */
-    public function releaseEvents(): array
-    {
-        $events = $this->recordedEvents;
-        $this->recordedEvents = [];
-
-        return $events;
+        return new OrderRefused($this->id, $this->tradeSignalId, $this->limitPrice, $this->quantity, $refusedAt);
     }
 
     /**

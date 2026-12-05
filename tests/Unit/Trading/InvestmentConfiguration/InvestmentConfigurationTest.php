@@ -40,8 +40,6 @@ final class InvestmentConfigurationTest extends TestCase
     public function test_creation_returns_the_investment_configuration_with_one_investment_configuration_created_event_with_the_created_values(): void
     {
         $newInvestmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->createNew();
-
-        $this->assertInstanceOf(NewInvestmentConfiguration::class, $newInvestmentConfiguration);
         $this->assertSame(InvestmentConfigurationBuilder::ID, $newInvestmentConfiguration->investmentConfiguration->id()->toString());
         $event = $newInvestmentConfiguration->event;
         $this->assertSame(InvestmentConfigurationBuilder::ID, $event->id->toString());
@@ -89,13 +87,12 @@ final class InvestmentConfigurationTest extends TestCase
         $this->assertFalse($investmentConfiguration->authorizes(new AnalyticsApplicationId('demo-research')));
     }
 
-    public function test_rebuilding_keeps_the_stored_state_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state(): void
     {
         $created = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
 
         $rebuilt = InvestmentConfiguration::fromStoredState($created->id(), $created->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertSame(InvestmentConfigurationBuilder::ID, $rebuilt->id()->toString());
         $this->assertEquals($created->state(), $rebuilt->state());
     }
@@ -142,6 +139,7 @@ final class InvestmentConfigurationTest extends TestCase
     {
         yield 'state DTO' => [InvestmentConfigurationStateDto::class];
         yield 'created event' => [InvestmentConfigurationCreated::class];
+        yield 'new investment configuration with its creation event' => [NewInvestmentConfiguration::class];
         yield 'identity' => [InvestmentConfigurationId::class];
         yield 'reference' => [InvestmentConfigurationRef::class];
         yield 'currency' => [InvestmentConfigurationCurrency::class];

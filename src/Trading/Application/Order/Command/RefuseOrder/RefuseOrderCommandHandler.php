@@ -49,9 +49,9 @@ final readonly class RefuseOrderCommandHandler
         try {
             $this->transactionManager->transactional(function () use ($orderId, $context): void {
                 $order = $this->orders->get($orderId);
-                $order->refuse($this->clock->now());
+                $refused = $order->refuse($this->clock->now());
                 $this->orders->save($order);
-                $this->domainEvents->dispatch($context, ...$order->releaseEvents());
+                $this->domainEvents->dispatch($context, $refused);
                 $this->signalOutcomeRecording->enqueue($orderId);
             });
         } catch (OrderNotAwaitingApprovalException|OrderChangedConcurrentlyException $decidedFirst) {

@@ -56,9 +56,11 @@ final readonly class EditInvestmentConfigurationCommandHandler
         $this->transactionManager->transactional(function () use ($id, $command, $authorized, $registry, $context): void {
             $investmentConfiguration = $this->investmentConfigurations->getAtVersion($id, $command->version);
             [$orderAmount, $tolerance] = $this->orderSettingsOf($command, $investmentConfiguration);
-            $investmentConfiguration->edit($orderAmount, $tolerance, $authorized, $registry, $this->clock->now());
+            $edited = $investmentConfiguration->edit($orderAmount, $tolerance, $authorized, $registry, $this->clock->now());
             $this->investmentConfigurations->save($investmentConfiguration);
-            $this->domainEvents->dispatch($context, ...$investmentConfiguration->releaseEvents());
+            if ($edited !== null) {
+                $this->domainEvents->dispatch($context, $edited);
+            }
         });
     }
 

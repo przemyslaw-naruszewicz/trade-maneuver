@@ -65,7 +65,7 @@ final class TradeSignalBuilder
             new AnalyticsApplicationId('demo-analytics'),
             self::content($direction, $validUntil, $referencePriceCurrency, $referencePrice),
             new DateTimeImmutable(self::RECEIVED_AT),
-        );
+        )->tradeSignal;
     }
 
     public static function violations(): ContractViolations
@@ -84,6 +84,6 @@ final class TradeSignalBuilder
             self::violations(),
             new SignalOutcomeId(self::OUTCOME_ID),
             new DateTimeImmutable(self::RECEIVED_AT),
-        );
+        )->tradeSignal;
     }
 }
