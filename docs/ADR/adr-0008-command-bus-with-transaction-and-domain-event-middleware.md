@@ -24,13 +24,15 @@ Every command implements `CommandInterface`, which provides the `AuditContext` f
 4. dispatches the events recorded during the handler through `DomainEventBusInterface` with the command's context;
 5. commits, or on any failure rolls back, discards the recorded events, and ends the command, so that the next command in a long-running process starts clean.
 
-Only the middleware depends on `TransactionManagerInterface`, and an architecture rule enforces that. No other code can open a transaction that would wrap several commands as savepoints.
+Only the middleware depends on `TransactionManagerInterface`, apart from its adapter `LaravelTransactionManager` and the service provider that binds them. A PHPat rule enforces that. A PHPStan rule through `spaze/phpstan-disallowed-calls` lets only `LaravelTransactionManager` call `transaction()`, `beginTransaction()`, `commit()`, and `rollBack()` on a database connection, including through the `DB` facade, so that no class opens a transaction past the port. Tests are exempt.
 
 Aggregate operations and named constructors take `DomainEventRecorderInterface`, a port in the Domain layer, as an argument and record each event when the change happens. A named constructor returns the aggregate, and an operation returns no event. The aggregates keep no event buffer, and `releaseEvents()` is removed. Rebuilding an aggregate from stored state records nothing.
 
 The recorder's adapter keeps one frame of events per command. The frame is also the middleware's record of the running command. A command never dispatches another command's events, and an event recorded outside a command is refused. Handlers receive the recorder by injection and pass it to the aggregate.
 
-An orchestrator is an application service, not a command. A job or the RabbitMQ consumer calls it directly, and it sends one command per step through the bus, keeping remote calls, such as the broker's instrument lookup, between the steps. Trade signal evaluation is such an orchestrator, and so is trade signal intake, which sends either the command that sets a message aside or the command that registers the trade signal. Signal outcome recording runs in one transaction, so it becomes a single command. Its check that the end of an order recorded only a decline guards against events left in a buffer; without a buffer nothing is left, and the domain unit test of `endAfterOrder()` covers the event it records.
+An orchestrator is an application service, not a command. A job or the RabbitMQ consumer calls it directly, and it sends one command per step through the bus, keeping remote calls, such as the broker's instrument lookup, between the steps. Trade signal evaluation is such an orchestrator, and so is trade signal intake, which sends either the command that sets a message aside or the command that registers the trade signal. Signal outcome recording runs in one transaction, so it becomes a single command.
+
+Signal outcome recording and the evaluation's `complete()` step check that the events a trade signal released are only signal outcomes. Both checks guard against events left in a buffer from an earlier operation, and both go. Without a buffer a command records only the events of its own operations, and the domain unit tests of `endAfterOrder()`, `evaluateValidityAndDirection()`, and `checkInstrument()` cover the events those operations record.
 
 ADR-0007's decision stands: the domain event bus keeps its own Laravel dispatcher and its `AuditContext`. Only the place that opens the transaction and dispatches the events moves from each use case to the middleware.
 
@@ -66,8 +68,10 @@ A throwaway spike outside the repository ran the design on `Illuminate\Bus\Dispa
 - A command must carry everything its `AuditContext` needs, such as the source and message metadata at trade signal intake or the operator's note at refusal.
 - A handler still translates exceptions raised inside the transaction, such as a version conflict at `save()`, and rethrows them, so the middleware rolls back.
 - The recorder holds state in long-running processes. Its frames keep commands apart, and a failed command closes its frame.
-- The middleware no longer refuses a transaction opened outside the bus, so the architecture rule on `TransactionManagerInterface` is what keeps an outer transaction from wrapping several commands.
+- The middleware no longer refuses a transaction opened outside the bus, so the PHPat and PHPStan rules on transactions are what keep an outer transaction from wrapping several commands.
 - A future transaction retry belongs in the middleware and reruns the whole handler, so every attempt loads or creates a fresh aggregate and starts an empty frame.
 - In feature tests that use `RefreshDatabase`, a command runs as a savepoint inside the test's transaction, as the use cases' transactions do today. Tests that need real commits, such as the atomicity and concurrency tests, keep using `DatabaseTruncation`.
 - Queries do not go through the bus.
-- architecture.md changes its domain events rule, its rule that application handlers define the transaction boundary, its retry rule, its rule that jobs invoke plain application handlers, and its target layout. ADR-0007's References get a short note that use cases no longer open their own transactions.
+- architecture.md changes its domain events rule, its rule that application handlers define the transaction boundary, its retry rule, its rule that jobs invoke plain application handlers, and its target layout.
+- architecture.md's dependency rules change together with `tests/Architecture/ArchitectureRules.php` and the PHPStan configuration: a new PHPat rule on `TransactionManagerInterface`, a new disallowed-calls rule on connection transactions, and the PHPat rule that lets `ReceiveTradeSignalCommandHandler` depend on `AuditTrailInterface` and `IntegrationEventPublisherInterface`, which moves to the handlers of the intake's commands.
+- ADR-0007's References get a short note that use cases no longer open their own transactions or dispatch the events through the port; the middleware does both.
