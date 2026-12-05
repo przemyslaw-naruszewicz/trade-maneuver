@@ -38,7 +38,7 @@ final class InvestmentConfigurationRepository implements InvestmentConfiguration
     {
         $model = InvestmentConfigurationModel::query()->where('reference', $reference->toString())->first();
 
-        return $model === null ? null : $this->reconstitute($model);
+        return $model === null ? null : $this->fromStoredState($model);
     }
 
     public function add(InvestmentConfiguration $investmentConfiguration): void
@@ -70,7 +70,7 @@ final class InvestmentConfigurationRepository implements InvestmentConfiguration
             throw InvestmentConfigurationDoesNotExistException::withId($id);
         }
 
-        return $this->reconstitute($model);
+        return $this->fromStoredState($model);
     }
 
     public function getAtVersion(InvestmentConfigurationId $id, int $version): InvestmentConfiguration
@@ -107,9 +107,9 @@ final class InvestmentConfigurationRepository implements InvestmentConfiguration
         throw InvestmentConfigurationDoesNotExistException::withId($id);
     }
 
-    private function reconstitute(InvestmentConfigurationModel $model): InvestmentConfiguration
+    private function fromStoredState(InvestmentConfigurationModel $model): InvestmentConfiguration
     {
-        return InvestmentConfiguration::reconstitute(
+        return InvestmentConfiguration::fromStoredState(
             new InvestmentConfigurationId($model->id),
             new InvestmentConfigurationStateDto(
                 new InvestmentConfigurationRef($model->reference),

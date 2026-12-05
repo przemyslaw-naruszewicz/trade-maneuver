@@ -203,10 +203,11 @@ Two PHPat rules keep the reactions to [domain events](#domain-events) in their h
 - In Trading's `Application`, only domain event handlers and `ReceiveTradeSignalCommandHandler` depend on `AuditTrailInterface` and `IntegrationEventPublisherInterface`. The intake audits the inbox facts that no aggregate records as a domain event: a duplicate delivery, a conflicting duplicate, and a message set aside.
 - Domain event handlers depend on no repository interface, no queue port (`Application/Port/*QueueInterface`), and no `BrokerGatewayInterface`.
 
-PHPStan, through the `spaze/phpstan-disallowed-calls` extension, enforces two rules that Deptrac and PHPat cannot:
+PHPStan, through the `spaze/phpstan-disallowed-calls` extension, enforces three rules that Deptrac and PHPat cannot:
 
 - `Domain` and `Application` call no function from an installed package.
 - Only repository implementations and tests call an aggregate's `state()` ([Persistence and Eloquent](#persistence-and-eloquent)).
+- Only repository implementations and tests call an aggregate's `fromStoredState()`.
 
 No tool detects a global function of the project called unqualified from another layer, or a call through a callable whose name PHPStan cannot determine. Reviewers check these by hand. Deptrac checks who depends on read models, not that they refuse writes; tests prove that.
 
@@ -254,7 +255,7 @@ Keep domain aggregates separate from Eloquent persistence models, with explicit 
 
 Map aggregates through `id()` and the immutable `state(): {Aggregate}StateDto` contract defined in [ADR-0002](ADR/adr-0002-aggregate-state-for-eloquent-persistence.md). [ddd.md](ddd.md#encapsulation-and-the-persistence-compromise) sets the encapsulation rules for this contract.
 
-A PHPStan check enforces the rule that only repository implementations and tests call `state()`, for every aggregate in a context's `Domain` namespace ([dependency rules](#dependency-rules)).
+Repositories rebuild an aggregate from its stored state with `fromStoredState()`, which refuses a state that the aggregate's behavior never produces. PHPStan checks enforce the rules that only repository implementations and tests call `state()` and `fromStoredState()`, for every aggregate in a context's `Domain` namespace, and report any other call ([dependency rules](#dependency-rules)).
 
 - Use Eloquent's native Active Record pattern for persistence models.
 - Keep Eloquent models and their persistence behavior in infrastructure adapters, behind the core's ports. Domain objects and application contracts must not expose Eloquent models, builders, or collections. Read models for Livewire are the one exception to placement behind a port ([CQRS](#cqrs)).

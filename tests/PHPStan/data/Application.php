@@ -23,3 +23,11 @@ function readWidgetState(Widget $widget): void
 {
     $widget->state();
 }
+
+final class RebuildWidgetCommandHandler
+{
+    public function handle(): Widget
+    {
+        return Widget::fromStoredState();
+    }
+}

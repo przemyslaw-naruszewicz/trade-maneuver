@@ -9,8 +9,8 @@ use PHPStan\Rules\Rule;
 use PHPStan\Testing\RuleTestCase;
 
 /**
- * Runs a rule of spaze/phpstan-disallowed-calls with the project's phpstan.neon.dist on fixtures for the ADR-0002 entry:
- * an aggregate's state() is read only by repository implementations and tests.
+ * Runs a rule of spaze/phpstan-disallowed-calls with the project's phpstan.neon.dist on fixtures for the ADR-0002
+ * entries: only repository implementations and tests read an aggregate's state() or call its fromStoredState().
  *
  * @template TRule of Rule
  *

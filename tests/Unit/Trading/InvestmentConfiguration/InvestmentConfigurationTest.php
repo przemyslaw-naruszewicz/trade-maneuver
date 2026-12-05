@@ -91,22 +91,22 @@ final class InvestmentConfigurationTest extends TestCase
         $this->assertFalse($investmentConfiguration->authorizes(new AnalyticsApplicationId('demo-research')));
     }
 
-    public function test_reconstitution_keeps_the_stored_state_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state_and_records_no_domain_events(): void
     {
         $created = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
 
-        $reconstituted = InvestmentConfiguration::reconstitute($created->id(), $created->state());
+        $rebuilt = InvestmentConfiguration::fromStoredState($created->id(), $created->state());
 
-        $this->assertSame([], $reconstituted->releaseEvents());
-        $this->assertSame(InvestmentConfigurationBuilder::ID, $reconstituted->id()->toString());
-        $this->assertEquals($created->state(), $reconstituted->state());
+        $this->assertSame([], $rebuilt->releaseEvents());
+        $this->assertSame(InvestmentConfigurationBuilder::ID, $rebuilt->id()->toString());
+        $this->assertEquals($created->state(), $rebuilt->state());
     }
 
-    public function test_reconstitution_rejects_stored_state_with_an_order_amount_in_another_currency(): void
+    public function test_rebuilding_rejects_stored_state_with_an_order_amount_in_another_currency(): void
     {
         $this->expectException(OrderAmountCurrencyMismatchException::class);
 
-        InvestmentConfiguration::reconstitute(
+        InvestmentConfiguration::fromStoredState(
             new InvestmentConfigurationId(InvestmentConfigurationBuilder::ID),
             new InvestmentConfigurationStateDto(
                 new InvestmentConfigurationRef('demo-investment'),

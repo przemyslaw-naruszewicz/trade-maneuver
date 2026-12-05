@@ -50,7 +50,7 @@ final class OperatorRepository implements OperatorRepositoryInterface
             throw OperatorDoesNotExistException::withId($id);
         }
 
-        return $this->reconstitute($model);
+        return $this->fromStoredState($model);
     }
 
     public function getLockedByEmail(OperatorEmail $email): Operator
@@ -60,7 +60,7 @@ final class OperatorRepository implements OperatorRepositoryInterface
             throw OperatorDoesNotExistException::withEmail($email);
         }
 
-        return $this->reconstitute($model);
+        return $this->fromStoredState($model);
     }
 
     public function save(Operator $operator): void
@@ -74,9 +74,9 @@ final class OperatorRepository implements OperatorRepositoryInterface
         $model->save();
     }
 
-    private function reconstitute(OperatorModel $model): Operator
+    private function fromStoredState(OperatorModel $model): Operator
     {
-        return Operator::reconstitute(
+        return Operator::fromStoredState(
             new OperatorId($model->id),
             new OperatorStateDto(
                 new OperatorEmail($model->email),

@@ -12,6 +12,7 @@ use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
+use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\Exception\TradeSignalDoesNotExistException;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\TradeSignal;
@@ -153,6 +154,17 @@ final class TradeSignalRepositoryTest extends TestCase
         DB::table('trading_trade_signals')->update(['outcome' => 'OrderFilled']);
 
         $this->expectException(\ValueError::class);
+
+        $repository->get(new TradeSignalId(TradeSignalBuilder::ID));
+    }
+
+    public function test_reading_a_trade_signal_stored_with_a_signal_decline_and_no_content_fails(): void
+    {
+        $repository = $this->app->make(TradeSignalRepositoryInterface::class);
+        $repository->add(TradeSignalBuilder::rejected());
+        DB::table('trading_trade_signals')->update(['outcome' => 'SignalDeclined', 'outcome_reason' => 'SignalExpired', 'outcome_violations' => null]);
+
+        $this->expectException(InvalidTradeSignalStateException::class);
 
         $repository->get(new TradeSignalId(TradeSignalBuilder::ID));
     }

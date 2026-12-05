@@ -61,12 +61,12 @@ final class TradeSignalRepository implements TradeSignalRepositoryInterface
 
     public function get(TradeSignalId $id): TradeSignal
     {
-        return $this->reconstitute($id, TradeSignalModel::query()->find($id->toString()));
+        return $this->fromStoredState($id, TradeSignalModel::query()->find($id->toString()));
     }
 
     public function getLocked(TradeSignalId $id): TradeSignal
     {
-        return $this->reconstitute($id, TradeSignalModel::query()->lockForUpdate()->find($id->toString()));
+        return $this->fromStoredState($id, TradeSignalModel::query()->lockForUpdate()->find($id->toString()));
     }
 
     public function save(TradeSignal $tradeSignal): void
@@ -80,13 +80,13 @@ final class TradeSignalRepository implements TradeSignalRepositoryInterface
         }
     }
 
-    private function reconstitute(TradeSignalId $id, ?TradeSignalModel $model): TradeSignal
+    private function fromStoredState(TradeSignalId $id, ?TradeSignalModel $model): TradeSignal
     {
         if ($model === null) {
             throw TradeSignalDoesNotExistException::withId($id);
         }
 
-        return TradeSignal::reconstitute(
+        return TradeSignal::fromStoredState(
             new TradeSignalId($model->id),
             new TradeSignalStateDto(
                 new AnalyticsApplicationId($model->source),

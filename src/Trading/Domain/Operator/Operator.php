@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Domain\Operator;
 
 use TradeManeuver\Trading\Domain\Operator\Dto\OperatorStateDto;
+use TradeManeuver\Trading\Domain\Operator\Exception\InvalidOperatorStateException;
 use TradeManeuver\Trading\Domain\Operator\Exception\TotpCodeAlreadyUsedException;
 use TradeManeuver\Trading\Domain\Operator\Exception\TotpNotEnrolledException;
 use TradeManeuver\Trading\Domain\Operator\ValueObject\OperatorEmail;
@@ -31,8 +32,21 @@ final class Operator
         return new self($id, $email, $passwordHash, null, null);
     }
 
-    public static function reconstitute(OperatorId $id, OperatorStateDto $state): self
+    /**
+     * Rebuilds a stored operator account. A TOTP time step is remembered only after a code was accepted, which needs
+     * TOTP enrolment.
+     *
+     * @throws InvalidOperatorStateException when the stored state is one the operator's behavior never produces
+     */
+    public static function fromStoredState(OperatorId $id, OperatorStateDto $state): self
     {
+        if ($state->lastAcceptedTotpTimestep !== null && $state->totpSecret === null) {
+            throw new InvalidOperatorStateException(sprintf(
+                'The stored operator "%s" remembers a TOTP time step, so it must have a TOTP secret.',
+                $id->toString(),
+            ));
+        }
+
         return new self(
             $id,
             $state->email,

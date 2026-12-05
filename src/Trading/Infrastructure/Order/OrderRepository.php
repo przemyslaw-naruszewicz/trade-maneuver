@@ -87,7 +87,7 @@ final class OrderRepository implements OrderRepositoryInterface
             throw OrderDoesNotExistException::withId($id);
         }
 
-        return Order::reconstitute(
+        return Order::fromStoredState(
             new OrderId($model->id),
             new OrderStateDto(
                 new TradeSignalId($model->trade_signal_id),
