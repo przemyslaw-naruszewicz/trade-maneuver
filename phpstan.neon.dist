@@ -34,7 +34,7 @@ parameters:
         - .php-cs-fixer.dist.php
     excludePaths:
         analyse:
-            # Fixtures contain the state() calls that disallowedMethodCalls must report.
+            # Fixtures contain the state() and fromStoredState() calls that the disallowed-calls rules must report.
             - tests/PHPStan/data
     tmpDir: storage/framework/cache/phpstan
     filesRootDir: %rootDir%/../../..
@@ -53,6 +53,14 @@ parameters:
         -
             method: 'TradeManeuver\*\Domain\*::state()'
             message: 'the aggregate state is a persistence contract (ADR-0002).'
+            allowInInstanceOf:
+                - 'TradeManeuver\*\Domain\*RepositoryInterface'
+                - 'PHPUnit\Framework\TestCase'
+    # ADR-0002: only repository implementations and tests rebuild an aggregate from its stored state.
+    disallowedStaticCalls:
+        -
+            method: 'TradeManeuver\*\Domain\*::fromStoredState()'
+            message: 'only a repository rebuilds an aggregate from its stored state (ADR-0002).'
             allowInInstanceOf:
                 - 'TradeManeuver\*\Domain\*RepositoryInterface'
                 - 'PHPUnit\Framework\TestCase'
