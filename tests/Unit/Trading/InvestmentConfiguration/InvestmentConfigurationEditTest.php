@@ -173,15 +173,12 @@ final class InvestmentConfigurationEditTest extends TestCase
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
         $investmentConfiguration->releaseEvents();
 
-        $this->edit(
+        $event = $this->edit(
             $investmentConfiguration,
             orderAmount: OrderAmount::of('250.00', 'EUR'),
             authorized: AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
         );
 
-        $events = $investmentConfiguration->releaseEvents();
-        $this->assertCount(1, $events);
-        $event = $events[0];
         $this->assertInstanceOf(InvestmentConfigurationEdited::class, $event);
         $this->assertSame(InvestmentConfigurationBuilder::ID, $event->id->toString());
         $this->assertSame('200.00', $event->previousOrderAmount->amount());
@@ -194,7 +191,6 @@ final class InvestmentConfigurationEditTest extends TestCase
         $this->assertSame(['demo-analytics', 'demo-analytics-2'], $event->authorizedAnalyticsApplications->identifiers());
         $this->assertTrue($event->authorizedAnalyticsApplicationsChanged());
         $this->assertEquals(new DateTimeImmutable(self::EDITED_AT), $event->editedAt);
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
     }
 
     public function test_an_edit_that_changes_only_the_limit_price_tolerance_marks_only_that_change(): void
@@ -202,11 +198,9 @@ final class InvestmentConfigurationEditTest extends TestCase
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
         $investmentConfiguration->releaseEvents();
 
-        $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('1.5'));
-        $this->assertSame([], $investmentConfiguration->releaseEvents(), '1.5 % is the stored 1.50 %, so nothing changed.');
-        $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('2.00'));
+        $this->assertNull($this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('1.5')), '1.5 % is the stored 1.50 %, so nothing changed.');
+        $event = $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('2.00'));
 
-        $event = $investmentConfiguration->releaseEvents()[0] ?? null;
         $this->assertInstanceOf(InvestmentConfigurationEdited::class, $event);
         $this->assertFalse($event->orderAmountChanged());
         $this->assertTrue($event->limitPriceToleranceChanged());
@@ -218,9 +212,9 @@ final class InvestmentConfigurationEditTest extends TestCase
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
         $investmentConfiguration->releaseEvents();
 
-        $this->edit($investmentConfiguration, orderAmount: OrderAmount::of('200', 'EUR'));
+        $event = $this->edit($investmentConfiguration, orderAmount: OrderAmount::of('200', 'EUR'));
 
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
+        $this->assertNull($event);
     }
 
     public function test_the_edited_event_is_readonly(): void
@@ -234,8 +228,8 @@ final class InvestmentConfigurationEditTest extends TestCase
         ?LimitPriceTolerance $tolerance = null,
         ?AuthorizedAnalyticsApplications $authorized = null,
         ?KnownAnalyticsApplications $registry = null,
-    ): void {
-        $investmentConfiguration->edit(
+    ): ?object {
+        return $investmentConfiguration->edit(
             $orderAmount ?? OrderAmount::of('200.00', 'EUR'),
             $tolerance ?? LimitPriceTolerance::fromPercentage('1.50'),
             $authorized ?? AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
