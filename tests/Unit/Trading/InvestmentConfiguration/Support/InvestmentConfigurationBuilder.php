@@ -11,11 +11,13 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAc
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\KnownAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceTolerance;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 
 /**
- * Creates a valid investment configuration; each `with` method changes one value.
+ * Creates a valid investment configuration; each `with` method changes one value. The registry knows the analytics
+ * applications demo-analytics and demo-analytics-2.
  */
 final class InvestmentConfigurationBuilder
 {
@@ -23,9 +25,12 @@ final class InvestmentConfigurationBuilder
 
     private OrderAmount $orderAmount;
 
+    private AuthorizedAnalyticsApplications $authorizedAnalyticsApplications;
+
     private function __construct()
     {
         $this->orderAmount = OrderAmount::of('200.00', 'EUR');
+        $this->authorizedAnalyticsApplications = AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'));
     }
 
     public static function anInvestmentConfiguration(): self
@@ -40,6 +45,13 @@ final class InvestmentConfigurationBuilder
         return $this;
     }
 
+    public function withAuthorizedAnalyticsApplications(AnalyticsApplicationId ...$analyticsApplications): self
+    {
+        $this->authorizedAnalyticsApplications = AuthorizedAnalyticsApplications::of(...$analyticsApplications);
+
+        return $this;
+    }
+
     public function create(): InvestmentConfiguration
     {
         return InvestmentConfiguration::create(
@@ -49,7 +61,8 @@ final class InvestmentConfigurationBuilder
             new BrokerageAccount('DEMO-ACCOUNT-1'),
             $this->orderAmount,
             LimitPriceTolerance::fromPercentage('1.50'),
-            AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
+            $this->authorizedAnalyticsApplications,
+            KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
         );
     }
 }

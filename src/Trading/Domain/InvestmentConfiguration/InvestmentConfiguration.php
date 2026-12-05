@@ -39,6 +39,12 @@ final class InvestmentConfiguration
         $this->assertOrderAmountInCurrency($orderAmount);
     }
 
+    /**
+     * Creates an investment configuration whose authorized analytics applications must all be in the registry.
+     *
+     * @throws OrderAmountCurrencyMismatchException
+     * @throws UnknownAnalyticsApplicationException
+     */
     public static function create(
         InvestmentConfigurationId $id,
         InvestmentConfigurationRef $reference,
@@ -47,7 +53,9 @@ final class InvestmentConfiguration
         OrderAmount $orderAmount,
         LimitPriceTolerance $limitPriceTolerance,
         AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
+        KnownAnalyticsApplications $registry,
     ): self {
+        $registry->assertIncludesAll($authorizedAnalyticsApplications);
         $configuration = new self(
             $id,
             $reference,

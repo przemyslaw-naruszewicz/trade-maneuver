@@ -14,7 +14,6 @@ use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
-use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
@@ -168,24 +167,20 @@ final class TradeSignal
         DateTimeImmutable $createdAt,
     ): ?Order {
         $content = $this->contentAwaitingEvaluation();
-        $limitPrice = LimitPrice::proposedFor($content->referencePrice, $settings->limitPriceTolerance);
-        $units = $limitPrice->unitsAffordableWith($settings->orderAmount);
-        if ($units === 0) {
-            $this->decline(DeclineReason::OrderAmountTooSmall, $outcomeId, $createdAt);
-
-            return null;
-        }
-
-        return Order::createAwaitingApproval(
+        $order = Order::createAwaitingApproval(
             $orderId,
             $this->id,
             $investmentConfigurationId,
             $content->instrument,
-            $limitPrice,
-            OrderQuantity::of($units),
+            LimitPrice::proposedFor($content->referencePrice, $settings->limitPriceTolerance),
             $settings,
             $createdAt,
         );
+        if ($order === null) {
+            $this->decline(DeclineReason::OrderAmountTooSmall, $outcomeId, $createdAt);
+        }
+
+        return $order;
     }
 
     /**
