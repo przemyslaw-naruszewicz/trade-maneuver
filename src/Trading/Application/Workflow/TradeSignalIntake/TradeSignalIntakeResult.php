@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal;
+namespace TradeManeuver\Trading\Application\Workflow\TradeSignalIntake;
 
 enum TradeSignalIntakeResult
 {

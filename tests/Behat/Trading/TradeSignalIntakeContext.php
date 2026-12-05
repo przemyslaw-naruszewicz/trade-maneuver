@@ -22,8 +22,8 @@ use Tests\Support\Trading\TradeSignalMessageBuilder;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 
 /**
@@ -315,9 +315,7 @@ final class TradeSignalIntakeContext implements Context
     private function deliver(string $analyticsApplication, string $alias, string $body): void
     {
         $this->bodies[$alias] = $body;
-        $this->lastResult = $this->application->make(CommandBusInterface::class)->dispatch(
-            new ReceiveTradeSignalCommand($body, $this->rabbitMqUserOf($analyticsApplication)),
-        );
+        $this->lastResult = $this->application->make(TradeSignalIntakeOrchestrator::class)->receive($body, $this->rabbitMqUserOf($analyticsApplication));
     }
 
     private function rabbitMqUserOf(string $analyticsApplication): ?string

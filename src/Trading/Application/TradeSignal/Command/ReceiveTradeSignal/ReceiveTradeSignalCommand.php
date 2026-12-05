@@ -4,25 +4,31 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal;
 
+use DateTimeImmutable;
 use TradeManeuver\Trading\Application\Audit\AuditContext;
+use TradeManeuver\Trading\Application\Inbox\InboxDelivery;
 use TradeManeuver\Trading\Application\Port\CommandInterface;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
+use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
 /**
- * A delivered `tm.trade-signal.v1` message: its raw body and the authenticated identity of its publisher, the
- * RabbitMQ user given by the AMQP `user_id` property, or null when the delivery carries none. The publisher is the
- * actor, because the command carries no checked source.
+ * A checked `tm.trade-signal.v1` message: its trade signal id, its source, which is a known analytics application that
+ * published it under its registered identity, the message, and the time it was received. The source is the actor,
+ * and the message metadata are the audit values of the events.
  *
- * @implements CommandInterface<TradeSignalIntakeResult>
+ * @implements CommandInterface<InboxDelivery>
  */
 final readonly class ReceiveTradeSignalCommand implements CommandInterface
 {
     public function __construct(
-        public string $body,
-        public ?string $publisherIdentity,
+        public TradeSignalId $id,
+        public AnalyticsApplicationId $source,
+        public TradeSignalMessage $message,
+        public DateTimeImmutable $receivedAt,
     ) {}
 
     public function auditContext(): AuditContext
     {
-        return new AuditContext('publisher:'.($this->publisherIdentity ?? ''));
+        return AuditContext::ofAnalyticsApplication($this->source, $this->message->metadata());
     }
 }

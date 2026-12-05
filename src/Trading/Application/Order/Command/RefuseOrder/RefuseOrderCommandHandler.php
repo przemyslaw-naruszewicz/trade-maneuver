@@ -9,7 +9,6 @@ use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedExcepti
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
-use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
@@ -18,18 +17,17 @@ use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 
 /**
- * Refuses an order in one transaction with the handlers of its domain events, which get the operator's note for the
- * audit record, and with the queued step that then declines the trade signal with `RefusedByOperator` in a
+ * Refuses an order in the command's transaction with the handlers of its domain events, which get the operator's note
+ * for the audit record, and with the queued step that then declines the trade signal with `RefusedByOperator` in a
  * transaction of its own.
  */
 final readonly class RefuseOrderCommandHandler
 {
     public function __construct(
         private OrderRepositoryInterface $orders,
-        private DomainEventBusInterface $domainEvents,
-        private SignalOutcomeRecordingQueueInterface $signalOutcomeRecording,
+        private DomainEventBusInterface $domainEventBus,
+        private SignalOutcomeRecordingQueueInterface $signalOutcomeRecordingQueue,
         private ClockInterface $clock,
-        private TransactionManagerInterface $transactionManager,
     ) {}
 
     /**
@@ -39,16 +37,12 @@ final readonly class RefuseOrderCommandHandler
     public function handle(RefuseOrderCommand $command): void
     {
         $orderId = self::orderIdOf($command->orderId);
-        $context = $command->auditContext();
-
         try {
-            $this->transactionManager->transactional(function () use ($orderId, $context): void {
-                $order = $this->orders->get($orderId);
-                $order->refuse($this->clock->now());
-                $this->orders->save($order);
-                $this->domainEvents->dispatch($context, ...$order->releaseEvents());
-                $this->signalOutcomeRecording->enqueue($orderId);
-            });
+            $order = $this->orders->get($orderId);
+            $order->refuse($this->clock->now());
+            $this->orders->save($order);
+            $this->domainEventBus->dispatch($command->auditContext(), ...$order->releaseEvents());
+            $this->signalOutcomeRecordingQueue->enqueue($orderId);
         } catch (OrderNotAwaitingApprovalException|OrderChangedConcurrentlyException $decidedFirst) {
             throw OrderAlreadyDecidedException::forOrder($orderId, $decidedFirst);
         } catch (OrderDoesNotExistException $missing) {

@@ -48,16 +48,37 @@ parameters:
                 - 'src/*/Domain/*'
                 - 'src/*/Application/*'
             message: 'Domain and Application must not call a function from an installed package.'
-    # ADR-0002: an aggregate's state() is read only by repository implementations and tests.
     disallowedMethodCalls:
+        # ADR-0008: only the transaction port's adapter and tests open, commit, or roll back a transaction.
+        -
+            method:
+                - 'Illuminate\Database\ConnectionInterface::transaction()'
+                - 'Illuminate\Database\ConnectionInterface::beginTransaction()'
+                - 'Illuminate\Database\ConnectionInterface::commit()'
+                - 'Illuminate\Database\ConnectionInterface::rollBack()'
+            message: 'only the command bus opens a transaction, through TransactionManagerInterface (ADR-0008).'
+            allowIn:
+                - 'src/Trading/Infrastructure/Persistence/LaravelTransactionManager.php'
+                - 'tests/*'
+        # ADR-0002: an aggregate's state() is read only by repository implementations and tests.
         -
             method: 'TradeManeuver\*\Domain\*::state()'
             message: 'the aggregate state is a persistence contract (ADR-0002).'
             allowInInstanceOf:
                 - 'TradeManeuver\*\Domain\*RepositoryInterface'
                 - 'PHPUnit\Framework\TestCase'
-    # ADR-0002: only repository implementations and tests rebuild an aggregate from its stored state.
     disallowedStaticCalls:
+        # ADR-0008: the same rule for the DB facade, whose methods PHPStan resolves to the connection's.
+        -
+            method:
+                - 'Illuminate\Database\ConnectionInterface::transaction()'
+                - 'Illuminate\Database\ConnectionInterface::beginTransaction()'
+                - 'Illuminate\Database\ConnectionInterface::commit()'
+                - 'Illuminate\Database\ConnectionInterface::rollBack()'
+            message: 'only the command bus opens a transaction, through TransactionManagerInterface (ADR-0008).'
+            allowIn:
+                - 'tests/*'
+        # ADR-0002: only repository implementations and tests rebuild an aggregate from its stored state.
         -
             method: 'TradeManeuver\*\Domain\*::fromStoredState()'
             message: 'only a repository rebuilds an aggregate from its stored state (ADR-0002).'

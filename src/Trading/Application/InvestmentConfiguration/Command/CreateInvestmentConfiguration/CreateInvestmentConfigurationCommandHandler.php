@@ -6,7 +6,6 @@ namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Command\Crea
 
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
-use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationRefAlreadyUsedException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
@@ -22,9 +21,8 @@ final readonly class CreateInvestmentConfigurationCommandHandler
 {
     public function __construct(
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private AnalyticsApplicationRegistryInterface $analyticsApplicationRegistry,
-        private TransactionManagerInterface $transactionManager,
     ) {}
 
     public function handle(CreateInvestmentConfigurationCommand $command): void
@@ -41,14 +39,12 @@ final readonly class CreateInvestmentConfigurationCommandHandler
             $this->analyticsApplicationRegistry->known(),
         );
 
-        $this->transactionManager->transactional(function () use ($investmentConfiguration, $reference, $command): void {
-            if ($this->investmentConfigurations->existsWithReference($reference)) {
-                throw InvestmentConfigurationRefAlreadyUsedException::forReference($reference);
-            }
+        if ($this->investmentConfigurations->existsWithReference($reference)) {
+            throw InvestmentConfigurationRefAlreadyUsedException::forReference($reference);
+        }
 
-            $this->investmentConfigurations->add($investmentConfiguration);
-            $this->domainEvents->dispatch($command->auditContext(), ...$investmentConfiguration->releaseEvents());
-        });
+        $this->investmentConfigurations->add($investmentConfiguration);
+        $this->domainEventBus->dispatch($command->auditContext(), ...$investmentConfiguration->releaseEvents());
     }
 
     /**

@@ -12,9 +12,8 @@ use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
-use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
 
 /**
  * A message that cannot be correlated or routed gets no signal outcome: the use case reports it as not processable,
@@ -137,7 +136,7 @@ final class ReceiveTradeSignalNotProcessableTest extends TestCase
 
     private function receive(string $body, ?string $publisherIdentity): TradeSignalIntakeResult
     {
-        return $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, $publisherIdentity));
+        return $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, $publisherIdentity);
     }
 
     /**

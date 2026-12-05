@@ -15,8 +15,8 @@ use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
 /**
@@ -217,7 +217,7 @@ final class EvaluateTradeSignalInstrumentChecksTest extends TestCase
             $message->with($path, $value);
         }
         $body = $message->body();
-        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, 'demo-analytics');
 
         return $id;
     }

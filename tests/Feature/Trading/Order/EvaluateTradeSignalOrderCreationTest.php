@@ -14,10 +14,11 @@ use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
+use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\EvaluateTradeSignalJob;
 
 /**
  * The order creation step of an evaluation, against the test database. Only the broker gateway is substituted, and
@@ -123,6 +124,30 @@ final class EvaluateTradeSignalOrderCreationTest extends TestCase
         $this->assertSame(1, DB::table('trading_audit_records')->where('entity_type', 'order')->count());
     }
 
+    public function test_a_failing_order_creation_fails_the_job_and_rolls_back_only_its_own_step(): void
+    {
+        $id = $this->acceptATradeSignal('10.00');
+        $this->refuseTheAuditRecordOfAnOrder();
+
+        try {
+            (new EvaluateTradeSignalJob($id))->handle($this->app->make(TradeSignalEvaluationOrchestrator::class));
+            $this->fail('The job was expected to fail.');
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString('order audit refused', $exception->getMessage());
+        }
+
+        $this->assertSame(0, DB::transactionLevel());
+        $this->assertDatabaseEmpty('trading_orders');
+        $this->assertSame(0, DB::table('trading_audit_records')->where('entity_type', 'order')->count());
+        $this->assertSame(
+            ['instrument_checks', 'validity_and_direction'],
+            DB::table('trading_trade_signal_evaluation_steps')->orderBy('step')->pluck('step')->all(),
+            'The instrument check was expected to stay committed and the order creation step to roll back.',
+        );
+        $this->assertNull(DB::table('trading_trade_signals')->sole()->outcome);
+        $this->assertSame(1, $this->brokerGateway->lookups());
+    }
+
     public function test_a_decline_at_order_creation_commits_the_signal_outcome_with_its_audit_record_and_passes_no_step(): void
     {
         $id = $this->acceptATradeSignal('1000.01');
@@ -164,7 +189,7 @@ final class EvaluateTradeSignalOrderCreationTest extends TestCase
     {
         $id = TradeSignalMessageBuilder::idFor('purchase');
         $body = TradeSignalMessageBuilder::aTradeSignal($id)->with('referencePrice.amount', $referencePrice)->body();
-        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, 'demo-analytics');
 
         return $id;
     }

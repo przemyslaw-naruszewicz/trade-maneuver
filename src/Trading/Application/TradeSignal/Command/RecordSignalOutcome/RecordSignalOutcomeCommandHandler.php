@@ -2,47 +2,40 @@
 
 declare(strict_types=1);
 
-namespace TradeManeuver\Trading\Application\Workflow\SignalOutcomeRecording;
+namespace TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome;
 
 use LogicException;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
-use TradeManeuver\Trading\Application\Audit\AuditContext;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
-use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
-use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 
 /**
  * Records the signal outcome of an order's trade signal after the order reached a terminal status. The order's
- * terminal status and this step commit in separate transactions, one aggregate each: the transaction that ends the
- * order queues this step, so it runs after a crash between the two. The trade signal stays locked during the step,
- * and a trade signal that already has its signal outcome is skipped, so a step that runs twice records one outcome.
+ * terminal status and this command commit in separate transactions, one aggregate each: the transaction that ends the
+ * order queues this command, so it runs after a crash between the two. The trade signal stays locked during the
+ * command, and a trade signal that already has its signal outcome is skipped, so a command that runs twice records
+ * one outcome.
  */
-final readonly class SignalOutcomeRecordingOrchestrator
+final readonly class RecordSignalOutcomeCommandHandler
 {
     public function __construct(
         private OrderRepositoryInterface $orders,
         private TradeSignalRepositoryInterface $tradeSignals,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private ClockInterface $clock,
         private LoggerInterface $logger,
-        private TransactionManagerInterface $transactionManager,
     ) {}
 
-    public function record(OrderId $orderId): void
+    public function handle(RecordSignalOutcomeCommand $command): void
     {
-        $this->transactionManager->transactional(fn () => $this->recordInTransaction($orderId));
-    }
-
-    private function recordInTransaction(OrderId $orderId): void
-    {
+        $orderId = $command->orderId;
         $order = $this->orders->get($orderId);
         $tradeSignal = $this->tradeSignals->getLocked($order->tradeSignalId());
         if ($tradeSignal->outcome() !== null) {
-            // An earlier run of the step recorded it.
+            // An earlier run of the command recorded it.
             $this->logger->info('The trade signal of an ended order already has its signal outcome.', ['orderId' => $orderId->toString(), 'signalId' => $order->tradeSignalId()->toString()]);
 
             return;
@@ -57,6 +50,6 @@ final readonly class SignalOutcomeRecordingOrchestrator
                 throw new LogicException(sprintf('The end of an order declines its trade signal and records nothing else, not %s.', $event::class));
             }
         }
-        $this->domainEvents->dispatch(AuditContext::ofTradeManeuver(), ...$events);
+        $this->domainEventBus->dispatch($command->auditContext(), ...$events);
     }
 }

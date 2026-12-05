@@ -20,11 +20,11 @@ final readonly class LaravelCommandBus implements CommandBusInterface
     /**
      * @param  array<class-string<CommandInterface<mixed>>, class-string>  $handlers  each command's handler, whose handle() takes the command
      */
-    public function __construct(Container $container, array $handlers, CommandTransactionMiddleware $transactions)
+    public function __construct(Container $container, array $handlers, CommandTransactionMiddleware $transactionMiddleware)
     {
         $this->dispatcher = new Dispatcher($container);
         $this->dispatcher->map($handlers);
-        $this->dispatcher->pipeThrough([$transactions]);
+        $this->dispatcher->pipeThrough([$transactionMiddleware]);
     }
 
     public function dispatch(CommandInterface $command): mixed

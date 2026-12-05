@@ -12,8 +12,8 @@ use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
 
 /**
  * The records an accepted delivery commits: Behat covers the business flows, this test the exact stored values.
@@ -204,6 +204,6 @@ final class ReceiveTradeSignalTest extends TestCase
 
     private function receive(string $body, ?string $publisherIdentity): TradeSignalIntakeResult
     {
-        return $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, $publisherIdentity));
+        return $this->app->make(TradeSignalIntakeOrchestrator::class)->receive($body, $publisherIdentity);
     }
 }

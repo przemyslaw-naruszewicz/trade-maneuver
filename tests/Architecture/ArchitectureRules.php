@@ -12,7 +12,11 @@ use PHPat\Test\PHPat;
 use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
+use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
+use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommandHandler;
+use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
+use TradeManeuver\Trading\Infrastructure\Persistence\LaravelTransactionManager;
 
 /**
  * Repeats the dependency matrix of deptrac.yaml for src and checks class shape.
@@ -142,17 +146,39 @@ final class ArchitectureRules
     }
 
     /**
-     * Domain event handlers write the audit records and integration events of domain events. The intake also writes
-     * those of the inbox facts that no domain event records.
+     * Domain event handlers write the audit records and integration events of domain events. The handlers of the
+     * intake's commands also write those of the inbox facts that no domain event records.
      */
     #[TestRule]
     public function tradingAuditAndIntegrationEventWriters(): Rule
     {
         return PHPat::rule()
             ->classes($this->application(self::TRADING))
-            ->excluding($this->tradingDomainEventHandler(), Selector::classname(ReceiveTradeSignalCommandHandler::class))
+            ->excluding(
+                $this->tradingDomainEventHandler(),
+                Selector::classname(SetAsideTradeSignalMessageCommandHandler::class),
+                Selector::classname(ReceiveTradeSignalCommandHandler::class),
+            )
             ->shouldNotDependOn()
             ->classes(Selector::classname(AuditTrailInterface::class), Selector::classname(IntegrationEventPublisherInterface::class));
+    }
+
+    /**
+     * Each command runs in the one transaction that the command bus's middleware opens (ADR-0008), so no other class
+     * uses the transaction port; its adapter and the service provider that binds it are the exceptions.
+     */
+    #[TestRule]
+    public function tradingTransactionManagerUsers(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('TradeManeuver'))
+            ->excluding(
+                Selector::classname(CommandTransactionMiddleware::class),
+                Selector::classname(LaravelTransactionManager::class),
+                $this->serviceProvider(self::TRADING),
+            )
+            ->shouldNotDependOn()
+            ->classes(Selector::classname(TransactionManagerInterface::class));
     }
 
     /**

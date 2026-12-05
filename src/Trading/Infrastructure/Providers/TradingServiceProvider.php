@@ -51,8 +51,18 @@ use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
 use TradeManeuver\Trading\Application\Port\TotpAuthenticatorInterface;
 use TradeManeuver\Trading\Application\Port\TradeSignalEvaluationQueueInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
+use TradeManeuver\Trading\Application\TradeSignal\Command\CheckTradeSignalInstrument\CheckTradeSignalInstrumentCommand;
+use TradeManeuver\Trading\Application\TradeSignal\Command\CheckTradeSignalInstrument\CheckTradeSignalInstrumentCommandHandler;
+use TradeManeuver\Trading\Application\TradeSignal\Command\CreateOrderForTradeSignal\CreateOrderForTradeSignalCommand;
+use TradeManeuver\Trading\Application\TradeSignal\Command\CreateOrderForTradeSignal\CreateOrderForTradeSignalCommandHandler;
+use TradeManeuver\Trading\Application\TradeSignal\Command\EvaluateTradeSignalValidityAndDirection\EvaluateTradeSignalValidityAndDirectionCommand;
+use TradeManeuver\Trading\Application\TradeSignal\Command\EvaluateTradeSignalValidityAndDirection\EvaluateTradeSignalValidityAndDirectionCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
+use TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome\RecordSignalOutcomeCommand;
+use TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome\RecordSignalOutcomeCommandHandler;
+use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommand;
+use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalDeclinedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
@@ -113,7 +123,12 @@ final class TradingServiceProvider extends ServiceProvider
         EditInvestmentConfigurationCommand::class => EditInvestmentConfigurationCommandHandler::class,
         ApproveOrderCommand::class => ApproveOrderCommandHandler::class,
         RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
+        SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
+        EvaluateTradeSignalValidityAndDirectionCommand::class => EvaluateTradeSignalValidityAndDirectionCommandHandler::class,
+        CheckTradeSignalInstrumentCommand::class => CheckTradeSignalInstrumentCommandHandler::class,
+        CreateOrderForTradeSignalCommand::class => CreateOrderForTradeSignalCommandHandler::class,
+        RecordSignalOutcomeCommand::class => RecordSignalOutcomeCommandHandler::class,
         CreateOperatorCommand::class => CreateOperatorCommandHandler::class,
         EnrolOperatorTotpCommand::class => EnrolOperatorTotpCommandHandler::class,
         ResetOperatorPasswordCommand::class => ResetOperatorPasswordCommandHandler::class,
