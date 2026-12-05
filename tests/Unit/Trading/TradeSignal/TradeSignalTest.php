@@ -35,12 +35,17 @@ final class TradeSignalTest extends TestCase
 
     public function test_a_rejection_ends_the_trade_signal_with_a_signal_rejected_outcome_listing_the_violations(): void
     {
-        $tradeSignal = TradeSignalBuilder::rejected();
+        $newTradeSignal = TradeSignal::reject(
+            new TradeSignalId(TradeSignalBuilder::ID),
+            new AnalyticsApplicationId('demo-analytics'),
+            TradeSignalBuilder::violations(),
+            new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
+            new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
+        );
 
-        $events = $tradeSignal->releaseEvents();
-
-        $this->assertCount(1, $events);
-        $event = $events[0];
+        $this->assertInstanceOf(NewTradeSignal::class, $newTradeSignal);
+        $tradeSignal = $newTradeSignal->tradeSignal;
+        $event = $newTradeSignal->event;
         $this->assertInstanceOf(TradeSignalRejected::class, $event);
         $this->assertSame(TradeSignalBuilder::ID, $event->id->toString());
         $this->assertSame('demo-analytics', $event->source->toString());
@@ -51,7 +56,6 @@ final class TradeSignalTest extends TestCase
         $this->assertSame(TradeSignalBuilder::RECEIVED_AT, $event->outcome->occurredAt->format('Y-m-d\TH:i:s.u\Z'));
         $this->assertSame($event->outcome, $tradeSignal->outcome());
         $this->assertFalse($tradeSignal->awaitsEvaluation());
-        $this->assertSame([], $tradeSignal->releaseEvents());
     }
 
     public function test_a_rejection_needs_at_least_one_violation(): void
