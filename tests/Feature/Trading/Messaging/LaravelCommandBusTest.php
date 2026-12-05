@@ -6,6 +6,7 @@ namespace Tests\Feature\Trading\Messaging;
 
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use RuntimeException;
 use Tests\Feature\Trading\Messaging\Support\RecordTestAuditCommand;
 use Tests\Feature\Trading\Messaging\Support\RecordTestAuditCommandHandler;
@@ -65,6 +66,19 @@ final class LaravelCommandBusTest extends TestCase
             $this->fail('The handler\'s exception reaches the caller.');
         } catch (RuntimeException $exception) {
             $this->assertSame('The test command fails after its audit record.', $exception->getMessage());
+        }
+
+        $this->assertSame(0, DB::transactionLevel());
+        $this->assertSame([], $this->recordedEntities());
+    }
+
+    public function test_a_command_sent_from_a_running_command_is_refused_and_neither_command_leaves_a_change(): void
+    {
+        try {
+            $this->bus->dispatch(new RecordTestAuditCommand('outer', next: new RecordTestAuditCommand('inner')));
+            $this->fail('The command sent from a running command is refused.');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('another command is still running', $exception->getMessage());
         }
 
         $this->assertSame(0, DB::transactionLevel());
