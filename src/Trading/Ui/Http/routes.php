@@ -21,5 +21,6 @@ Route::middleware('web')->group(function (): void {
 
         Route::livewire('/', 'trading.start')->name('panel.start');
         Route::livewire('/orders', 'trading.orders')->name('panel.orders');
+        Route::livewire('/investment-configuration', 'trading.edit-investment-configuration')->name('panel.investment-configuration');
     });
 });

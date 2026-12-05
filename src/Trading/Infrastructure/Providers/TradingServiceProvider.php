@@ -18,6 +18,7 @@ use Livewire\Livewire;
 use PhpAmqpLib\Connection\AMQPConnectionConfig;
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\DomainEventHandler\InvestmentConfigurationCreatedAuditHandler;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\DomainEventHandler\InvestmentConfigurationEditedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
@@ -37,6 +38,7 @@ use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignal
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\Operator\Repository\OperatorRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
@@ -71,6 +73,7 @@ use TradeManeuver\Trading\Ui\ConsoleCommands\CreateOperatorCommand;
 use TradeManeuver\Trading\Ui\ConsoleCommands\EnrolOperatorTotpCommand;
 use TradeManeuver\Trading\Ui\ConsoleCommands\ResetOperatorPasswordCommand;
 use TradeManeuver\Trading\Ui\Http\Web\OperatorLoginThrottle;
+use TradeManeuver\Trading\Ui\Livewire\EditInvestmentConfiguration;
 use TradeManeuver\Trading\Ui\Livewire\Orders;
 use TradeManeuver\Trading\Ui\Livewire\OrdersAwaitingApprovalCount;
 use TradeManeuver\Trading\Ui\Livewire\Start;
@@ -91,6 +94,7 @@ final class TradingServiceProvider extends ServiceProvider
         OrderApproved::class => [OrderApprovedAuditHandler::class],
         OrderRefused::class => [OrderRefusedAuditHandler::class],
         InvestmentConfigurationCreated::class => [InvestmentConfigurationCreatedAuditHandler::class],
+        InvestmentConfigurationEdited::class => [InvestmentConfigurationEditedAuditHandler::class],
     ];
 
     public function register(): void
@@ -174,6 +178,7 @@ final class TradingServiceProvider extends ServiceProvider
         Livewire::component('trading.start', Start::class);
         Livewire::component('trading.orders', Orders::class);
         Livewire::component('trading.orders-awaiting-approval-count', OrdersAwaitingApprovalCount::class);
+        Livewire::component('trading.edit-investment-configuration', EditInvestmentConfiguration::class);
         $domainEventBus = $this->app->make(LaravelDomainEventBus::class);
         foreach (self::DOMAIN_EVENT_HANDLERS as $event => $handlers) {
             foreach ($handlers as $handler) {

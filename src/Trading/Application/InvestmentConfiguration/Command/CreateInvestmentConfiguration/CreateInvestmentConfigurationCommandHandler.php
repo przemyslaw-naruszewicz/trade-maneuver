@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration;
 
 use TradeManeuver\Trading\Application\Audit\AuditContext;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
@@ -59,13 +58,11 @@ final readonly class CreateInvestmentConfigurationCommandHandler
     {
         $analyticsApplications = [];
         foreach ($identifiers as $identifier) {
-            $analyticsApplication = new AnalyticsApplicationId($identifier);
-            if (! $this->analyticsApplicationRegistry->isKnown($analyticsApplication)) {
-                throw UnknownAnalyticsApplicationException::forAnalyticsApplication($analyticsApplication);
-            }
-            $analyticsApplications[] = $analyticsApplication;
+            $analyticsApplications[] = new AnalyticsApplicationId($identifier);
         }
+        $authorized = AuthorizedAnalyticsApplications::of(...$analyticsApplications);
+        $this->analyticsApplicationRegistry->known()->assertIncludesAll($authorized);
 
-        return AuthorizedAnalyticsApplications::of(...$analyticsApplications);
+        return $authorized;
     }
 }

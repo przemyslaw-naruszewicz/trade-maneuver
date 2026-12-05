@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Dto\InvestmentConfigurationStateDto;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationAlreadyExistsException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
@@ -52,6 +53,7 @@ final class InvestmentConfigurationRepository implements InvestmentConfiguration
         $model->order_amount = $state->orderAmount->amount();
         $model->limit_price_tolerance = $state->limitPriceTolerance->toString();
         $model->authorized_analytics_applications = $state->authorizedAnalyticsApplications->identifiers();
+        $model->version = $state->version;
 
         try {
             $model->save();
@@ -71,6 +73,40 @@ final class InvestmentConfigurationRepository implements InvestmentConfiguration
         return $this->reconstitute($model);
     }
 
+    public function getAtVersion(InvestmentConfigurationId $id, int $version): InvestmentConfiguration
+    {
+        $investmentConfiguration = $this->get($id);
+        if ($investmentConfiguration->state()->version !== $version) {
+            throw InvestmentConfigurationChangedConcurrentlyException::withId($id, $version);
+        }
+
+        return $investmentConfiguration;
+    }
+
+    /**
+     * Writes what an edit changes, only while the stored version is still the loaded one, and increments it.
+     */
+    public function save(InvestmentConfiguration $investmentConfiguration): void
+    {
+        $state = $investmentConfiguration->state();
+        $id = $investmentConfiguration->id();
+
+        $updated = InvestmentConfigurationModel::query()->whereKey($id->toString())->where('version', $state->version)->update([
+            'order_amount' => $state->orderAmount->amount(),
+            'limit_price_tolerance' => $state->limitPriceTolerance->toString(),
+            'authorized_analytics_applications' => json_encode($state->authorizedAnalyticsApplications->identifiers(), JSON_THROW_ON_ERROR),
+            'version' => $state->version + 1,
+        ]);
+        if ($updated === 1) {
+            return;
+        }
+        if (InvestmentConfigurationModel::query()->whereKey($id->toString())->exists()) {
+            throw InvestmentConfigurationChangedConcurrentlyException::withId($id, $state->version);
+        }
+
+        throw InvestmentConfigurationDoesNotExistException::withId($id);
+    }
+
     private function reconstitute(InvestmentConfigurationModel $model): InvestmentConfiguration
     {
         return InvestmentConfiguration::reconstitute(
@@ -82,6 +118,7 @@ final class InvestmentConfigurationRepository implements InvestmentConfiguration
                 OrderAmount::of($model->order_amount, $model->currency),
                 LimitPriceTolerance::fromPercentage($model->limit_price_tolerance),
                 $this->authorizedAnalyticsApplications($model->authorized_analytics_applications),
+                $model->version,
             ),
         );
     }

@@ -2,9 +2,8 @@
 
 declare(strict_types=1);
 
-namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Exception;
+namespace TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception;
 
-use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 
 final class UnknownAnalyticsApplicationException extends InvestmentConfigurationException

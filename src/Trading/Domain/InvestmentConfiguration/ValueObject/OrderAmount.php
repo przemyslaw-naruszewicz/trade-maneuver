@@ -57,6 +57,11 @@ final readonly class OrderAmount
         return $this->money->getAmount()->toString();
     }
 
+    public function isEqualTo(self $other): bool
+    {
+        return $this->money->getCurrency()->isEqualTo($other->money->getCurrency()) && $this->money->isEqualTo($other->money);
+    }
+
     private static function currencyOf(string $currencyCode): Currency
     {
         try {

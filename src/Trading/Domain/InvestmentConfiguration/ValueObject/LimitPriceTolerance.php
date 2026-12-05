@@ -54,6 +54,11 @@ final readonly class LimitPriceTolerance
         return $price->multipliedBy(BigDecimal::one()->plus($this->percentage->withPointMovedLeft(2)));
     }
 
+    public function isEqualTo(self $other): bool
+    {
+        return $this->percentage->isEqualTo($other->percentage);
+    }
+
     /**
      * The percentage at its fixed scale, for persistence and serialization.
      */

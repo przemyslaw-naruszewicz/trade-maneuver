@@ -39,6 +39,11 @@ final readonly class AuthorizedAnalyticsApplications
         return in_array($analyticsApplication->toString(), $this->identifiers(), true);
     }
 
+    public function isEqualTo(self $other): bool
+    {
+        return $this->identifiers() === $other->identifiers();
+    }
+
     /**
      * @return list<string>
      */

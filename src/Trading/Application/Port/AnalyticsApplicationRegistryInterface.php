@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Application\Port;
 
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\KnownAnalyticsApplications;
 
 /**
  * The known analytics applications, supplied as deployment configuration.
@@ -12,6 +13,8 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsAp
 interface AnalyticsApplicationRegistryInterface
 {
     public function isKnown(AnalyticsApplicationId $analyticsApplication): bool;
+
+    public function known(): KnownAnalyticsApplications;
 
     /**
      * Whether the publisher identity, the RabbitMQ user that published a message, is the one registered for the

@@ -20,5 +20,6 @@ final readonly class InvestmentConfigurationStateDto
         public OrderAmount $orderAmount,
         public LimitPriceTolerance $limitPriceTolerance,
         public AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
+        public int $version,
     ) {}
 }

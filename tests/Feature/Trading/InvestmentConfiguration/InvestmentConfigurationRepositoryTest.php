@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Trading\InvestmentConfiguration;
 
+use DateTimeImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
+use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAccount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\KnownAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceTolerance;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 
@@ -109,5 +114,51 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
         $this->expectException(InvestmentConfigurationDoesNotExistException::class);
 
         $repository->get($repository->nextIdentity());
+    }
+
+    public function test_an_added_investment_configuration_is_at_version_1_and_each_save_increments_the_version(): void
+    {
+        $repository = $this->app->make(InvestmentConfigurationRepositoryInterface::class);
+        $repository->add(InvestmentConfigurationBuilder::anInvestmentConfiguration()->create());
+        $id = new InvestmentConfigurationId(InvestmentConfigurationBuilder::ID);
+
+        $loaded = $repository->getAtVersion($id, 1);
+        $this->assertSame(1, $loaded->state()->version);
+        $loaded->edit(
+            OrderAmount::of('250.00', 'EUR'),
+            LimitPriceTolerance::fromPercentage('0.75'),
+            AuthorizedAnalyticsApplications::of(),
+            KnownAnalyticsApplications::of(),
+            new DateTimeImmutable('2026-11-09T11:00:00Z'),
+        );
+        $repository->save($loaded);
+
+        $reloaded = $repository->getAtVersion($id, 2)->state();
+        $this->assertSame(2, $reloaded->version);
+        $this->assertSame('250.00', $reloaded->orderAmount->amount());
+        $this->assertSame('0.75', $reloaded->limitPriceTolerance->toString());
+        $this->assertSame([], $reloaded->authorizedAnalyticsApplications->identifiers());
+        $this->assertSame('demo-investment', $reloaded->reference->toString());
+        $this->assertSame('DEMO-ACCOUNT-1', $reloaded->brokerageAccount->identifier());
+    }
+
+    public function test_loading_at_an_earlier_version_fails(): void
+    {
+        $repository = $this->app->make(InvestmentConfigurationRepositoryInterface::class);
+        $repository->add(InvestmentConfigurationBuilder::anInvestmentConfiguration()->create());
+        $repository->save($repository->getAtVersion(new InvestmentConfigurationId(InvestmentConfigurationBuilder::ID), 1));
+
+        $this->expectException(InvestmentConfigurationChangedConcurrentlyException::class);
+
+        $repository->getAtVersion(new InvestmentConfigurationId(InvestmentConfigurationBuilder::ID), 1);
+    }
+
+    public function test_saving_an_investment_configuration_that_does_not_exist_fails(): void
+    {
+        $repository = $this->app->make(InvestmentConfigurationRepositoryInterface::class);
+
+        $this->expectException(InvestmentConfigurationDoesNotExistException::class);
+
+        $repository->save(InvestmentConfigurationBuilder::anInvestmentConfiguration()->create());
     }
 }

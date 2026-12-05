@@ -72,4 +72,10 @@ final class LimitPriceToleranceTest extends TestCase
 
         LimitPriceTolerance::fromPercentage('4.999');
     }
+
+    public function test_tolerances_are_equal_only_in_the_same_percentage(): void
+    {
+        $this->assertTrue(LimitPriceTolerance::fromPercentage('1.5')->isEqualTo(LimitPriceTolerance::fromPercentage('1.50')));
+        $this->assertFalse(LimitPriceTolerance::fromPercentage('1.50')->isEqualTo(LimitPriceTolerance::fromPercentage('1.51')));
+    }
 }

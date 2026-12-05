@@ -81,4 +81,11 @@ final class OrderAmountTest extends TestCase
         $this->assertSame('12345678901234567.89', OrderAmount::of('12345678901234567.89', 'EUR')->amount());
         $this->assertSame('200.50', OrderAmount::of('200.5', 'EUR')->amount());
     }
+
+    public function test_order_amounts_are_equal_only_in_the_same_amount_and_currency(): void
+    {
+        $this->assertTrue(OrderAmount::of('200', 'EUR')->isEqualTo(OrderAmount::of('200.00', 'EUR')));
+        $this->assertFalse(OrderAmount::of('200.00', 'EUR')->isEqualTo(OrderAmount::of('200.01', 'EUR')));
+        $this->assertFalse(OrderAmount::of('200.00', 'EUR')->isEqualTo(OrderAmount::of('200.00', 'USD')));
+    }
 }

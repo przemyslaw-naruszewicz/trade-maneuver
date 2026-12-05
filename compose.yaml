@@ -160,8 +160,9 @@ services:
       QUEUE_CONNECTION: sync
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_VHOST: trade-maneuver-testing
-      # The seeded trade signals come from the demo analytics application.
-      TRADING_ANALYTICS_APPLICATIONS: demo-analytics:demo-analytics
+      # The seeded trade signals come from the demo analytics application; the investment configuration screen offers
+      # both registered analytics applications.
+      TRADING_ANALYTICS_APPLICATIONS: demo-analytics:demo-analytics,demo-analytics-2:demo-analytics-2
     depends_on:
       postgres:
         condition: service_healthy

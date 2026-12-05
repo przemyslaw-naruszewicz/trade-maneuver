@@ -23,8 +23,8 @@ export default defineConfig({
         trace: 'retain-on-failure',
     },
     // A TOTP code is accepted once, so the operator logs in once per run and the panel tests share that session.
-    // The tests that change the seeded orders run after the other panel tests, which expect the seeded data. Logging
-    // out ends the session, so the logout test runs after every other panel test.
+    // The tests that change the seeded orders or the seeded investment configuration run after the other panel tests,
+    // which expect the seeded data. Logging out ends the session, so the logout test runs after every other panel test.
     projects: [
         {
             name: 'chromium',
@@ -34,6 +34,8 @@ export default defineConfig({
                 'operator/orders.spec.js',
                 'operator/order-decisions.spec.js',
                 'operator/order-decisions-changing.spec.js',
+                'operator/investment-configuration.spec.js',
+                'operator/investment-configuration-changing.spec.js',
                 'operator/logout.spec.js',
             ],
             use: browser,
@@ -45,13 +47,18 @@ export default defineConfig({
         },
         {
             name: 'panel',
-            testMatch: ['operator/panel.spec.js', 'operator/orders.spec.js', 'operator/order-decisions.spec.js'],
+            testMatch: [
+                'operator/panel.spec.js',
+                'operator/orders.spec.js',
+                'operator/order-decisions.spec.js',
+                'operator/investment-configuration.spec.js',
+            ],
             dependencies: ['operator login'],
             use: { ...browser, storageState: operatorSessionFile },
         },
         {
             name: 'panel changes',
-            testMatch: 'operator/order-decisions-changing.spec.js',
+            testMatch: ['operator/order-decisions-changing.spec.js', 'operator/investment-configuration-changing.spec.js'],
             dependencies: ['panel'],
             use: { ...browser, storageState: operatorSessionFile },
         },

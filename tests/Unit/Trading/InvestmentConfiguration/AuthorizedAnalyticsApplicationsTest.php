@@ -35,4 +35,12 @@ final class AuthorizedAnalyticsApplicationsTest extends TestCase
         $this->assertFalse($authorized->includes(new AnalyticsApplicationId('demo-research')));
         $this->assertFalse(AuthorizedAnalyticsApplications::of()->includes(new AnalyticsApplicationId('demo-analytics')));
     }
+
+    public function test_sets_are_equal_only_with_the_same_analytics_applications(): void
+    {
+        $set = AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-research'));
+
+        $this->assertTrue($set->isEqualTo(AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-research'), new AnalyticsApplicationId('demo-analytics'))));
+        $this->assertFalse($set->isEqualTo(AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'))));
+    }
 }
