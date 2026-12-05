@@ -15,9 +15,8 @@ use Tests\Support\Trading\TradingProcesses;
 use Tests\TestCase;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
@@ -41,7 +40,7 @@ final class EvaluateTradeSignalTest extends TestCase
         parent::setUp();
 
         config(['trading.analytics_applications' => [['id' => 'demo-analytics', 'rabbitmq_user' => 'demo-analytics']]]);
-        $this->app->make(CreateInvestmentConfigurationCommandHandler::class)->handle(new CreateInvestmentConfigurationCommand(
+        $this->app->make(CommandBusInterface::class)->dispatch(new CreateInvestmentConfigurationCommand(
             'phpunit',
             'demo-investment',
             'EUR',
@@ -149,7 +148,7 @@ final class EvaluateTradeSignalTest extends TestCase
     {
         $id = TradeSignalMessageBuilder::idFor('purchase');
         $body = TradeSignalMessageBuilder::aTradeSignal($id)->with('confidence', '1.5')->body();
-        $this->app->make(ReceiveTradeSignalCommandHandler::class)->handle(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
         $rejected = DB::table('trading_trade_signals')->sole();
         $log = Log::spy();
 
@@ -257,7 +256,7 @@ final class EvaluateTradeSignalTest extends TestCase
             ->with('direction', 'short')
             ->with('validUntil', now()->addDays(3)->utc()->format('Y-m-d\TH:i:s\Z'))
             ->body();
-        $this->app->make(ReceiveTradeSignalCommandHandler::class)->handle(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
 
         return $id;
     }

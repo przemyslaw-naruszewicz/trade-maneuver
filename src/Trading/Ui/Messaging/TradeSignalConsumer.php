@@ -10,8 +10,8 @@ use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Message\AMQPMessage;
 use Psr\Log\LoggerInterface;
 use Throwable;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalMessage;
 
@@ -32,7 +32,7 @@ final readonly class TradeSignalConsumer
 
     public function __construct(
         private AMQPConnectionConfig $connectionConfig,
-        private ReceiveTradeSignalCommandHandler $intake,
+        private CommandBusInterface $commandBus,
         private LoggerInterface $logger,
     ) {}
 
@@ -66,7 +66,7 @@ final readonly class TradeSignalConsumer
         $publisherIdentity = $message->has('user_id') ? (string) $message->get('user_id') : null;
         $context = $this->contextOf($message, $publisherIdentity);
         try {
-            $result = $this->intake->handle(new ReceiveTradeSignalCommand($message->getBody(), $publisherIdentity));
+            $result = $this->commandBus->dispatch(new ReceiveTradeSignalCommand($message->getBody(), $publisherIdentity));
         } catch (Throwable $exception) {
             $message->nack(true);
             $this->logger->error('A trade signal delivery failed before commit and is requeued.', [...$context, 'exception' => $exception]);

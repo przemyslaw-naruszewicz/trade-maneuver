@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\PendingCommand;
+use Tests\Support\Trading\RecordingCommandBus;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 final class OperatorAccountCommandsTest extends TestCase
 {
@@ -137,6 +139,21 @@ final class OperatorAccountCommandsTest extends TestCase
         $this->assertSame(1, Artisan::call('trading:enrol-operator-totp', ['email' => self::EMAIL]));
 
         $this->assertStringContainsString('No operator account has the e-mail address "operator@example.test".', Artisan::output());
+    }
+
+    public function test_each_operator_account_command_names_its_console_command_as_the_actor(): void
+    {
+        $commandBus = new RecordingCommandBus($this->app->make(CommandBusInterface::class));
+        $this->app->instance(CommandBusInterface::class, $commandBus);
+
+        $this->createOperator(self::EMAIL, self::PASSWORD)->assertSuccessful()->run();
+        $this->resetPassword(self::EMAIL, 'a-new-local-operator-password')->assertSuccessful()->run();
+        $this->enrolTotp(self::EMAIL);
+
+        $this->assertSame(
+            ['console:trading:create-operator', 'console:trading:reset-operator-password', 'console:trading:enrol-operator-totp'],
+            $commandBus->actors,
+        );
     }
 
     private function createOperator(string $email, string $password): PendingCommand

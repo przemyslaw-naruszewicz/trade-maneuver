@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tests\Support\Trading\RecordingCommandBus;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Infrastructure\Operator\BrowserTestOperatorSeeder;
 
 final class BrowserTestOperatorSeederTest extends TestCase
@@ -26,6 +28,16 @@ final class BrowserTestOperatorSeederTest extends TestCase
         $this->assertSame('operator@example.test', $operator->email);
         $this->assertIsString($operator->totp_secret);
         $this->assertSame('DEMODEMODEMODEMODEMODEMODEMODEMO', Crypt::decryptString($operator->totp_secret));
+    }
+
+    public function test_the_seeder_names_itself_as_the_actor_of_the_operator_account_creation(): void
+    {
+        $commandBus = new RecordingCommandBus($this->app->make(CommandBusInterface::class));
+        $this->app->instance(CommandBusInterface::class, $commandBus);
+
+        $this->seed(BrowserTestOperatorSeeder::class);
+
+        $this->assertSame(['seeder:'.BrowserTestOperatorSeeder::class], $commandBus->actors);
     }
 
     /**

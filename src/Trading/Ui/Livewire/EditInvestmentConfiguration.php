@@ -11,9 +11,9 @@ use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Exception\InvalidInvestmentConfigurationEditException;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidAnalyticsApplicationIdException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationChangedConcurrentlyException;
@@ -74,7 +74,7 @@ final class EditInvestmentConfiguration extends Component
         $this->authorizedAnalyticsApplications = $investmentConfiguration->authorized_analytics_applications;
     }
 
-    public function save(EditInvestmentConfigurationCommandHandler $editInvestmentConfiguration): void
+    public function save(CommandBusInterface $commandBus): void
     {
         if ($this->investmentConfigurationId === '') {
             return;
@@ -83,7 +83,7 @@ final class EditInvestmentConfiguration extends Component
         $this->validate($this->formatRules(), $this->formatMessages());
 
         try {
-            $editInvestmentConfiguration->handle(new EditInvestmentConfigurationCommand(
+            $commandBus->dispatch(new EditInvestmentConfigurationCommand(
                 $this->investmentConfigurationId,
                 $this->version,
                 (string) auth()->id(),

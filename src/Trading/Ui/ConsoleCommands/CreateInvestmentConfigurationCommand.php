@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand as CreateInvestmentConfiguration;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationException;
 
 #[Signature('trading:create-investment-configuration
@@ -22,12 +22,12 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentCon
 #[Description('Create the investment configuration')]
 final class CreateInvestmentConfigurationCommand extends Command
 {
-    public function handle(CreateInvestmentConfigurationCommandHandler $handler): int
+    public function handle(CommandBusInterface $commandBus): int
     {
         $currency = $this->stringOption('currency');
 
         try {
-            $handler->handle(new CreateInvestmentConfiguration(
+            $commandBus->dispatch(new CreateInvestmentConfiguration(
                 'console:'.$this->getName(),
                 $this->stringArgument('reference'),
                 $currency,

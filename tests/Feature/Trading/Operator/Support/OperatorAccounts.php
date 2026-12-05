@@ -9,9 +9,8 @@ use Illuminate\Testing\TestResponse;
 use PragmaRX\Google2FA\Google2FA;
 use Symfony\Component\HttpFoundation\Response;
 use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommand;
-use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommandHandler;
 use TradeManeuver\Trading\Application\Operator\Command\EnrolOperatorTotp\EnrolOperatorTotpCommand;
-use TradeManeuver\Trading\Application\Operator\Command\EnrolOperatorTotp\EnrolOperatorTotpCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Infrastructure\Operator\Eloquent\OperatorModel;
 
 /**
@@ -38,10 +37,10 @@ trait OperatorAccounts
 
     private function createEnrolledOperator(): void
     {
-        $this->app->make(CreateOperatorCommandHandler::class)
-            ->handle(new CreateOperatorCommand(self::OPERATOR_EMAIL, self::OPERATOR_PASSWORD));
-        $this->totpSecret = $this->app->make(EnrolOperatorTotpCommandHandler::class)
-            ->handle(new EnrolOperatorTotpCommand(self::OPERATOR_EMAIL))
+        $this->app->make(CommandBusInterface::class)
+            ->dispatch(new CreateOperatorCommand('phpunit', self::OPERATOR_EMAIL, self::OPERATOR_PASSWORD));
+        $this->totpSecret = $this->app->make(CommandBusInterface::class)
+            ->dispatch(new EnrolOperatorTotpCommand('phpunit', self::OPERATOR_EMAIL))
             ->secret;
     }
 

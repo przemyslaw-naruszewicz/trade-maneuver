@@ -89,6 +89,8 @@ src/{BoundedContext}/
 │   ├── IntegrationEventSubscriber/
 │   │   └── {Event}Subscriber.php
 │   ├── Port/
+│   │   ├── CommandBusInterface.php
+│   │   ├── CommandInterface.php
 │   │   ├── TransactionManagerInterface.php
 │   │   ├── DomainEventBusInterface.php
 │   │   ├── IntegrationEventPublisherInterface.php
@@ -133,6 +135,8 @@ src/{BoundedContext}/
 │   ├── Audit/
 │   │   └── PostgresAuditTrail.php
 │   ├── Messaging/
+│   │   ├── LaravelCommandBus.php
+│   │   ├── CommandTransactionMiddleware.php
 │   │   ├── LaravelDomainEventBus.php
 │   │   ├── Inbox/
 │   │   ├── Outbox/

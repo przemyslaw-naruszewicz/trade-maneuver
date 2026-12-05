@@ -12,8 +12,8 @@ use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
 
 /**
@@ -137,7 +137,7 @@ final class ReceiveTradeSignalNotProcessableTest extends TestCase
 
     private function receive(string $body, ?string $publisherIdentity): TradeSignalIntakeResult
     {
-        return $this->app->make(ReceiveTradeSignalCommandHandler::class)->handle(new ReceiveTradeSignalCommand($body, $publisherIdentity));
+        return $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, $publisherIdentity));
     }
 
     /**

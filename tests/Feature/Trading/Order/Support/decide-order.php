@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Console\Kernel;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 $root = dirname(__DIR__, 5);
 require $root.'/vendor/autoload.php';
@@ -16,7 +16,7 @@ $application = require $root.'/bootstrap/app.php';
 $application->make(Kernel::class)->bootstrap();
 
 try {
-    $application->make(RefuseOrderCommandHandler::class)->handle(new RefuseOrderCommand($argv[1] ?? '', $argv[2] ?? '', 'Refused in a second tab.'));
+    $application->make(CommandBusInterface::class)->dispatch(new RefuseOrderCommand($argv[1] ?? '', $argv[2] ?? '', 'Refused in a second tab.'));
     echo 'Refused';
 } catch (Throwable $exception) {
     echo new ReflectionClass($exception)->getShortName();

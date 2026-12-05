@@ -18,8 +18,8 @@ use Tests\TestCase;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use Throwable;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Workflow\SignalOutcomeRecording\SignalOutcomeRecordingOrchestrator;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
@@ -74,7 +74,7 @@ final class OrderDecisionCommandsTest extends TestCase
         $orderId = $this->orderIdOf('DEMO_A');
         $log = Log::spy();
 
-        $this->app->make(RefuseOrderCommandHandler::class)->handle(new RefuseOrderCommand($orderId, $this->operatorModel()->id, 'The spread looks too wide today.'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new RefuseOrderCommand($orderId, $this->operatorModel()->id, 'The spread looks too wide today.'));
 
         $this->assertSame([
             'currency' => 'EUR',

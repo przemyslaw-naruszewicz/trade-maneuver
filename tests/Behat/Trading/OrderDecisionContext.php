@@ -15,9 +15,8 @@ use PHPUnit\Framework\Assert;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Throwable;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 
 /**
@@ -43,15 +42,15 @@ final class OrderDecisionContext implements Context
     #[When('the operator approves the order of the trade signal :alias without a new limit price')]
     public function theOperatorApprovesWithoutANewLimitPrice(string $alias): void
     {
-        $this->intake->application()->make(ApproveOrderCommandHandler::class)
-            ->handle(new ApproveOrderCommand($this->orderIdOf($alias), self::OPERATOR_ID));
+        $this->intake->application()->make(CommandBusInterface::class)
+            ->dispatch(new ApproveOrderCommand($this->orderIdOf($alias), self::OPERATOR_ID));
     }
 
     #[When('the operator approves the order of the trade signal :alias with the new limit price :limitPrice EUR')]
     public function theOperatorApprovesWithANewLimitPrice(string $alias, string $limitPrice): void
     {
-        $this->intake->application()->make(ApproveOrderCommandHandler::class)
-            ->handle(new ApproveOrderCommand($this->orderIdOf($alias), self::OPERATOR_ID, $limitPrice));
+        $this->intake->application()->make(CommandBusInterface::class)
+            ->dispatch(new ApproveOrderCommand($this->orderIdOf($alias), self::OPERATOR_ID, $limitPrice));
     }
 
     #[When('the operator tries to approve the order of the trade signal :alias with the new limit price :limitPrice EUR')]
@@ -83,8 +82,8 @@ final class OrderDecisionContext implements Context
     #[When('the operator refuses the order of the trade signal :alias with the note :note')]
     public function theOperatorRefusesWithANote(string $alias, string $note): void
     {
-        $this->intake->application()->make(RefuseOrderCommandHandler::class)
-            ->handle(new RefuseOrderCommand($this->orderIdOf($alias), self::OPERATOR_ID, $note));
+        $this->intake->application()->make(CommandBusInterface::class)
+            ->dispatch(new RefuseOrderCommand($this->orderIdOf($alias), self::OPERATOR_ID, $note));
     }
 
     /**

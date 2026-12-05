@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use TradeManeuver\Trading\Application\Operator\Command\EnrolOperatorTotp\EnrolOperatorTotpCommand as EnrolOperatorTotp;
-use TradeManeuver\Trading\Application\Operator\Command\EnrolOperatorTotp\EnrolOperatorTotpCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\Operator\Exception\OperatorException;
 
 #[Signature('trading:enrol-operator-totp
@@ -16,10 +16,10 @@ use TradeManeuver\Trading\Domain\Operator\Exception\OperatorException;
 #[Description('Enrol or reset the operator TOTP and print its secret once')]
 final class EnrolOperatorTotpCommand extends Command
 {
-    public function handle(EnrolOperatorTotpCommandHandler $handler): int
+    public function handle(CommandBusInterface $commandBus): int
     {
         try {
-            $enrolment = $handler->handle(new EnrolOperatorTotp($this->argument('email')));
+            $enrolment = $commandBus->dispatch(new EnrolOperatorTotp('console:'.$this->getName(), $this->argument('email')));
         } catch (OperatorException $exception) {
             $this->error($exception->getMessage());
 

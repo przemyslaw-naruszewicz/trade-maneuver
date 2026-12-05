@@ -6,9 +6,8 @@ namespace Tests\Feature\Trading\Order\Support;
 
 use Illuminate\Support\Facades\DB;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 /**
  * Decides on the orders that OrdersAwaitingApproval stores, through the application commands, as the operator of
@@ -26,7 +25,7 @@ trait OrderDecisions
 
     private function approveOrderOf(string $symbol, ?string $newLimitPrice = null): void
     {
-        $this->app->make(ApproveOrderCommandHandler::class)->handle(new ApproveOrderCommand(
+        $this->app->make(CommandBusInterface::class)->dispatch(new ApproveOrderCommand(
             $this->orderIdOf($symbol),
             $this->operatorModel()->id,
             $newLimitPrice,
@@ -35,6 +34,6 @@ trait OrderDecisions
 
     private function refuseOrderOf(string $symbol): void
     {
-        $this->app->make(RefuseOrderCommandHandler::class)->handle(new RefuseOrderCommand($this->orderIdOf($symbol), $this->operatorModel()->id));
+        $this->app->make(CommandBusInterface::class)->dispatch(new RefuseOrderCommand($this->orderIdOf($symbol), $this->operatorModel()->id));
     }
 }

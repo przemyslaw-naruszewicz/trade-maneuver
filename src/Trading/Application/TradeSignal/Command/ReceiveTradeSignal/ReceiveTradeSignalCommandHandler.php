@@ -152,7 +152,7 @@ final readonly class ReceiveTradeSignalCommandHandler
         ];
         $this->transactionManager->transactional(function () use ($command, $receivedAt, $metadata): void {
             $this->auditTrail->record(new AuditRecordDto(
-                'publisher:'.($command->publisherIdentity ?? ''),
+                $command->auditContext()->actor,
                 $receivedAt,
                 self::ENTITY_TYPE,
                 $metadata['id'],

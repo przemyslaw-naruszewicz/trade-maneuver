@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Console\Kernel;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 $root = dirname(__DIR__, 5);
 require $root.'/vendor/autoload.php';
@@ -17,7 +17,7 @@ $application->make(Kernel::class)->bootstrap();
 config(['trading.analytics_applications' => [['id' => 'demo-analytics', 'rabbitmq_user' => 'demo-analytics']]]);
 
 try {
-    $application->make(EditInvestmentConfigurationCommandHandler::class)->handle(new EditInvestmentConfigurationCommand(
+    $application->make(CommandBusInterface::class)->dispatch(new EditInvestmentConfigurationCommand(
         $argv[1] ?? '',
         (int) ($argv[2] ?? 0),
         '019a5a6e-0000-7000-8000-0000000000d2',

@@ -17,14 +17,32 @@ use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 use PhpAmqpLib\Connection\AMQPConnectionConfig;
 use Psr\Clock\ClockInterface;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
+use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\DomainEventHandler\InvestmentConfigurationCreatedAuditHandler;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\DomainEventHandler\InvestmentConfigurationEditedAuditHandler;
+use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommand;
+use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommandHandler;
+use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommand;
+use TradeManeuver\Trading\Application\Operator\Command\CreateOperator\CreateOperatorCommandHandler;
+use TradeManeuver\Trading\Application\Operator\Command\EnrolOperatorTotp\EnrolOperatorTotpCommand;
+use TradeManeuver\Trading\Application\Operator\Command\EnrolOperatorTotp\EnrolOperatorTotpCommandHandler;
+use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommand;
+use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
+use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
+use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\CommandInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\InboxInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
@@ -33,6 +51,8 @@ use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
 use TradeManeuver\Trading\Application\Port\TotpAuthenticatorInterface;
 use TradeManeuver\Trading\Application\Port\TradeSignalEvaluationQueueInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
+use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
+use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalDeclinedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
@@ -53,9 +73,11 @@ use TradeManeuver\Trading\Infrastructure\AnalyticsApplication\ConfiguredAnalytic
 use TradeManeuver\Trading\Infrastructure\Audit\PostgresAuditTrail;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
 use TradeManeuver\Trading\Infrastructure\InvestmentConfiguration\InvestmentConfigurationRepository;
+use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
 use TradeManeuver\Trading\Infrastructure\Messaging\Inbox\PostgresInbox;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedSignalOutcomeRecording;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedTradeSignalEvaluation;
+use TradeManeuver\Trading\Infrastructure\Messaging\LaravelCommandBus;
 use TradeManeuver\Trading\Infrastructure\Messaging\LaravelDomainEventBus;
 use TradeManeuver\Trading\Infrastructure\Messaging\Outbox\OutboxIntegrationEventPublisher;
 use TradeManeuver\Trading\Infrastructure\Messaging\Outbox\SignalOutcomePublisherInterface;
@@ -68,10 +90,10 @@ use TradeManeuver\Trading\Infrastructure\Order\OrderRepository;
 use TradeManeuver\Trading\Infrastructure\Persistence\LaravelTransactionManager;
 use TradeManeuver\Trading\Infrastructure\TradeSignal\TradeSignalRepository;
 use TradeManeuver\Trading\Infrastructure\Workflow\TradeSignalEvaluationStore;
-use TradeManeuver\Trading\Ui\ConsoleCommands\CreateInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Ui\ConsoleCommands\CreateOperatorCommand;
-use TradeManeuver\Trading\Ui\ConsoleCommands\EnrolOperatorTotpCommand;
-use TradeManeuver\Trading\Ui\ConsoleCommands\ResetOperatorPasswordCommand;
+use TradeManeuver\Trading\Ui\ConsoleCommands\CreateInvestmentConfigurationCommand as CreateInvestmentConfigurationConsoleCommand;
+use TradeManeuver\Trading\Ui\ConsoleCommands\CreateOperatorCommand as CreateOperatorConsoleCommand;
+use TradeManeuver\Trading\Ui\ConsoleCommands\EnrolOperatorTotpCommand as EnrolOperatorTotpConsoleCommand;
+use TradeManeuver\Trading\Ui\ConsoleCommands\ResetOperatorPasswordCommand as ResetOperatorPasswordConsoleCommand;
 use TradeManeuver\Trading\Ui\Http\Web\OperatorLoginThrottle;
 use TradeManeuver\Trading\Ui\Livewire\EditInvestmentConfiguration;
 use TradeManeuver\Trading\Ui\Livewire\Orders;
@@ -81,6 +103,23 @@ use TradeManeuver\Trading\Ui\Messaging\ConsumeTradeSignalsCommand;
 
 final class TradingServiceProvider extends ServiceProvider
 {
+    /**
+     * Each Trading command's handler, which the command bus calls inside the command's transaction.
+     *
+     * @var array<class-string<CommandInterface<mixed>>, class-string>
+     */
+    private const array COMMAND_HANDLERS = [
+        CreateInvestmentConfigurationCommand::class => CreateInvestmentConfigurationCommandHandler::class,
+        EditInvestmentConfigurationCommand::class => EditInvestmentConfigurationCommandHandler::class,
+        ApproveOrderCommand::class => ApproveOrderCommandHandler::class,
+        RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
+        ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
+        CreateOperatorCommand::class => CreateOperatorCommandHandler::class,
+        EnrolOperatorTotpCommand::class => EnrolOperatorTotpCommandHandler::class,
+        ResetOperatorPasswordCommand::class => ResetOperatorPasswordCommandHandler::class,
+        ConfirmOperatorTotpCodeCommand::class => ConfirmOperatorTotpCodeCommandHandler::class,
+    ];
+
     /**
      * The local reactions to domain events: each event's handlers, in the order the bus calls them.
      *
@@ -143,6 +182,14 @@ final class TradingServiceProvider extends ServiceProvider
             fn ($app): LaravelDomainEventBus => new LaravelDomainEventBus(new EventDispatcher($app)),
         );
         $this->app->alias(LaravelDomainEventBus::class, DomainEventBusInterface::class);
+        $this->app->singleton(
+            CommandBusInterface::class,
+            fn ($app): LaravelCommandBus => new LaravelCommandBus(
+                $app,
+                self::COMMAND_HANDLERS,
+                new CommandTransactionMiddleware($app->make(TransactionManagerInterface::class)),
+            ),
+        );
         $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);
         $this->app->bind(SignalOutcomeRecordingQueueInterface::class, QueuedSignalOutcomeRecording::class);
         $this->app->bind(
@@ -192,11 +239,11 @@ final class TradingServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
-                CreateInvestmentConfigurationCommand::class,
+                CreateInvestmentConfigurationConsoleCommand::class,
                 ConsumeTradeSignalsCommand::class,
-                CreateOperatorCommand::class,
-                ResetOperatorPasswordCommand::class,
-                EnrolOperatorTotpCommand::class,
+                CreateOperatorConsoleCommand::class,
+                ResetOperatorPasswordConsoleCommand::class,
+                EnrolOperatorTotpConsoleCommand::class,
             ]);
         }
     }

@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Exception\InvalidInvestmentConfigurationEditException;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 
 /**
@@ -96,7 +96,7 @@ final class EditInvestmentConfigurationAuditTest extends TestCase
      */
     private function edit(string $orderAmount, string $tolerance, array $authorizedAnalyticsApplications): void
     {
-        $this->app->make(EditInvestmentConfigurationCommandHandler::class)->handle(new EditInvestmentConfigurationCommand(
+        $this->app->make(CommandBusInterface::class)->dispatch(new EditInvestmentConfigurationCommand(
             InvestmentConfigurationBuilder::ID,
             1,
             self::OPERATOR_ID,

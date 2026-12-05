@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommand as ResetOperatorPassword;
-use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\Operator\Exception\OperatorException;
 
 #[Signature('trading:reset-operator-password
@@ -16,7 +16,7 @@ use TradeManeuver\Trading\Domain\Operator\Exception\OperatorException;
 #[Description('Reset the operator password')]
 final class ResetOperatorPasswordCommand extends Command
 {
-    public function handle(ResetOperatorPasswordCommandHandler $handler, OperatorPasswordPrompt $passwordPrompt): int
+    public function handle(CommandBusInterface $commandBus, OperatorPasswordPrompt $passwordPrompt): int
     {
         $password = $passwordPrompt->ask($this);
         if ($password === null) {
@@ -24,7 +24,7 @@ final class ResetOperatorPasswordCommand extends Command
         }
 
         try {
-            $handler->handle(new ResetOperatorPassword($this->argument('email'), $password));
+            $commandBus->dispatch(new ResetOperatorPassword('console:'.$this->getName(), $this->argument('email'), $password));
         } catch (OperatorException $exception) {
             $this->error($exception->getMessage());
 

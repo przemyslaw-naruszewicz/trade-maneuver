@@ -11,9 +11,8 @@ use Illuminate\Support\Facades\Log;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\TradeSignalIntakeResult;
 
 /**
@@ -33,7 +32,7 @@ final class ReceiveTradeSignalTest extends TestCase
             ['id' => 'demo-analytics', 'rabbitmq_user' => 'demo-analytics'],
             ['id' => 'demo-research', 'rabbitmq_user' => 'demo-research'],
         ]]);
-        $this->app->make(CreateInvestmentConfigurationCommandHandler::class)->handle(new CreateInvestmentConfigurationCommand(
+        $this->app->make(CommandBusInterface::class)->dispatch(new CreateInvestmentConfigurationCommand(
             'test',
             'demo-investment',
             'EUR',
@@ -205,6 +204,6 @@ final class ReceiveTradeSignalTest extends TestCase
 
     private function receive(string $body, ?string $publisherIdentity): TradeSignalIntakeResult
     {
-        return $this->app->make(ReceiveTradeSignalCommandHandler::class)->handle(new ReceiveTradeSignalCommand($body, $publisherIdentity));
+        return $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, $publisherIdentity));
     }
 }

@@ -14,7 +14,7 @@ use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBu
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
-use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
@@ -55,7 +55,7 @@ final class OrderDecisionConcurrencyTest extends TestCase
     public function test_a_decision_that_saves_a_stale_version_fails_without_changes(): void
     {
         DB::beginTransaction();
-        $this->app->make(ApproveOrderCommandHandler::class)->handle(new ApproveOrderCommand(OrderBuilder::ID, self::OPERATOR_ID, '10.50'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new ApproveOrderCommand(OrderBuilder::ID, self::OPERATOR_ID, '10.50'));
 
         $second = $this->startRefusingTheOrder();
         $secondWaited = $this->waitUntilWaitingOrFinished($second);

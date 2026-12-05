@@ -13,10 +13,9 @@ use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
-use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommand;
-use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
@@ -37,7 +36,7 @@ final class EvaluateTradeSignalInstrumentChecksTest extends TestCase
         $this->brokerGateway = new DeterministicBrokerGateway;
         $this->app->instance(BrokerGatewayInterface::class, $this->brokerGateway);
         config(['trading.analytics_applications' => [['id' => 'demo-analytics', 'rabbitmq_user' => 'demo-analytics']]]);
-        $this->app->make(CreateInvestmentConfigurationCommandHandler::class)->handle(new CreateInvestmentConfigurationCommand(
+        $this->app->make(CommandBusInterface::class)->dispatch(new CreateInvestmentConfigurationCommand(
             'phpunit',
             'demo-investment',
             'EUR',
@@ -218,7 +217,7 @@ final class EvaluateTradeSignalInstrumentChecksTest extends TestCase
             $message->with($path, $value);
         }
         $body = $message->body();
-        $this->app->make(ReceiveTradeSignalCommandHandler::class)->handle(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new ReceiveTradeSignalCommand($body, 'demo-analytics'));
 
         return $id;
     }
