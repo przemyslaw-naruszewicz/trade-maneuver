@@ -30,14 +30,11 @@ final class OrderDecisionTransitionsTest extends TestCase
     {
         $order = $this->orderAwaitingApproval();
 
-        $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::DECIDED_AT));
+        $event = $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::DECIDED_AT));
 
         $state = $order->state();
         $this->assertSame(OrderStatus::Approved, $state->status);
         $this->assertNull($state->endedAt, 'An approved order has not ended.');
-        $events = $order->releaseEvents();
-        $this->assertCount(1, $events);
-        $event = $events[0];
         $this->assertInstanceOf(OrderApproved::class, $event);
         $this->assertSame(OrderBuilder::ID, $event->id->toString());
         $this->assertSame(TradeSignalBuilder::ID, $event->tradeSignalId->toString());
