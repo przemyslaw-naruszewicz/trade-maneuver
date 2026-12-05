@@ -17,6 +17,7 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
+use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
@@ -83,12 +84,21 @@ final class TradeSignal
     }
 
     /**
-     * Rebuilds a stored trade signal without recording domain events.
+     * Rebuilds a stored trade signal without recording domain events. Only a signal rejection ends a trade signal
+     * without valid content; one with content can end with any signal outcome, a signal rejection included, because
+     * the instrument check can find a contract violation.
      *
-     * @throws InvalidTradeSignalStateException
+     * @throws InvalidTradeSignalStateException when the stored state is one the trade signal's behavior never produces
      */
     public static function fromStoredState(TradeSignalId $id, TradeSignalStateDto $state): self
     {
+        if ($state->content === null && $state->outcome !== null && $state->outcome->type !== SignalOutcomeType::SignalRejected) {
+            throw new InvalidTradeSignalStateException(sprintf(
+                'The stored trade signal "%s" has no valid content, so its signal outcome must be a signal rejection.',
+                $id->toString(),
+            ));
+        }
+
         return new self($id, $state->source, $state->receivedAt, $state->content, $state->outcome);
     }
 
