@@ -49,7 +49,7 @@ final class OrderDecisionTransitionsTest extends TestCase
     {
         $order = $this->orderAwaitingApproval();
 
-        $order->refuse(new DateTimeImmutable(self::DECIDED_AT));
+        $event = $order->refuse(new DateTimeImmutable(self::DECIDED_AT));
 
         $state = $order->state();
         $this->assertSame(OrderStatus::RefusedByOperator, $state->status);
@@ -57,9 +57,6 @@ final class OrderDecisionTransitionsTest extends TestCase
         $this->assertSame(98, $state->quantity->units());
         $this->assertNotNull($state->endedAt);
         $this->assertSame(self::DECIDED_AT, $state->endedAt->format('Y-m-d\TH:i:s.u\Z'));
-        $events = $order->releaseEvents();
-        $this->assertCount(1, $events);
-        $event = $events[0];
         $this->assertInstanceOf(OrderRefused::class, $event);
         $this->assertSame(OrderBuilder::ID, $event->id->toString());
         $this->assertSame(TradeSignalBuilder::ID, $event->tradeSignalId->toString());
