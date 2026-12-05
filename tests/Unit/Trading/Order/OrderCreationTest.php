@@ -11,10 +11,14 @@ use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
+use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
+use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\NewOrder;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
@@ -29,22 +33,30 @@ final class OrderCreationTest extends TestCase
     public function test_the_order_quantity_is_the_largest_number_of_units_the_order_amount_buys_at_the_limit_price(): void
     {
         // An order amount of 1000.00 EUR buys 98 units at the limit price 10.20 EUR: 98 cost 999.60 EUR, 99 cost 1009.80 EUR.
-        $order = self::createAwaitingApproval(LimitPrice::of('10.20', 'EUR'), OrderBuilder::settings('1000.00'));
+        $newOrder = self::createAwaitingApproval(LimitPrice::of('10.20', 'EUR'), OrderBuilder::settings('1000.00'));
 
-        $this->assertNotNull($order);
-        $this->assertSame(98, $order->state()->quantity->units());
-        $events = $order->releaseEvents();
-        $this->assertCount(1, $events);
-        $this->assertInstanceOf(OrderCreated::class, $events[0]);
-        $this->assertSame(98, $events[0]->quantity->units());
+        $this->assertInstanceOf(NewOrder::class, $newOrder);
+        $this->assertSame(98, $newOrder->order->state()->quantity->units());
+        $this->assertEquals(new OrderCreated(
+            new OrderId(OrderBuilder::ID),
+            new TradeSignalId(TradeSignalBuilder::ID),
+            new InvestmentConfigurationId(InvestmentConfigurationBuilder::ID),
+            OrderStatus::AwaitingApproval,
+            OrderDirection::Buy,
+            new Instrument('DEMO_A', new Mic('DEMO')),
+            LimitPrice::of('10.20', 'EUR'),
+            OrderQuantity::of(98),
+            OrderBuilder::settings('1000.00'),
+            new DateTimeImmutable(OrderBuilder::CREATED_AT),
+        ), $newOrder->event);
     }
 
     public function test_an_order_amount_that_buys_no_unit_at_the_limit_price_creates_no_order(): void
     {
         // An order amount of 1000.00 EUR buys no unit at the limit price 1000.01 EUR.
-        $order = self::createAwaitingApproval(LimitPrice::of('1000.01', 'EUR'), OrderBuilder::settings('1000.00'));
+        $newOrder = self::createAwaitingApproval(LimitPrice::of('1000.01', 'EUR'), OrderBuilder::settings('1000.00'));
 
-        $this->assertNull($order);
+        $this->assertNull($newOrder);
     }
 
     public function test_an_order_amount_that_cannot_buy_one_unit_declines_the_trade_signal_with_order_amount_too_small(): void
@@ -141,7 +153,7 @@ final class OrderCreationTest extends TestCase
         );
     }
 
-    private static function createAwaitingApproval(LimitPrice $limitPrice, OrderSettings $settings): ?Order
+    private static function createAwaitingApproval(LimitPrice $limitPrice, OrderSettings $settings): ?object
     {
         return Order::createAwaitingApproval(
             new OrderId(OrderBuilder::ID),
