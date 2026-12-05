@@ -18,6 +18,6 @@ final class CommandTransactionMiddleware
      */
     public function handle(CommandInterface $command, Closure $next): mixed
     {
-        return $next($command);
+        return $this->transactionManager->transactional(static fn (): mixed => $next($command));
     }
 }
