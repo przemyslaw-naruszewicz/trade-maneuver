@@ -111,7 +111,7 @@ final class OperatorTest extends TestCase
         $this->assertNull($operator->state()->lastAcceptedTotpTimestep);
     }
 
-    public function test_reconstitution_keeps_the_stored_state(): void
+    public function test_rebuilding_keeps_the_stored_state(): void
     {
         $state = new OperatorStateDto(
             new OperatorEmail('operator@example.test'),

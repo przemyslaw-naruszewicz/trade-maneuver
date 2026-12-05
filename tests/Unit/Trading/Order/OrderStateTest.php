@@ -91,15 +91,15 @@ final class OrderStateTest extends TestCase
         $this->assertTrue((new ReflectionClass($type))->isReadOnly(), $type.' must be a readonly class.');
     }
 
-    public function test_reconstitution_keeps_the_stored_state_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state_and_records_no_domain_events(): void
     {
         $created = OrderBuilder::awaitingApproval();
 
-        $reconstituted = Order::fromStoredState($created->id(), $created->state());
+        $rebuilt = Order::fromStoredState($created->id(), $created->state());
 
-        $this->assertSame([], $reconstituted->releaseEvents());
-        $this->assertSame(OrderBuilder::ID, $reconstituted->id()->toString());
-        $this->assertEquals($created->state(), $reconstituted->state());
+        $this->assertSame([], $rebuilt->releaseEvents());
+        $this->assertSame(OrderBuilder::ID, $rebuilt->id()->toString());
+        $this->assertEquals($created->state(), $rebuilt->state());
     }
 
     public function test_a_state_taken_before_an_approval_keeps_the_values_it_had(): void
@@ -115,17 +115,17 @@ final class OrderStateTest extends TestCase
         $this->assertSame('10.50', $order->state()->limitPrice->amount());
     }
 
-    public function test_reconstitution_keeps_the_status_and_the_end_time_of_a_refused_order(): void
+    public function test_rebuilding_keeps_the_status_and_the_end_time_of_a_refused_order(): void
     {
         $refused = OrderBuilder::awaitingApproval();
         $refused->refuse(new DateTimeImmutable('2026-11-09T11:00:00.250000Z'));
 
-        $reconstituted = Order::fromStoredState($refused->id(), $refused->state());
+        $rebuilt = Order::fromStoredState($refused->id(), $refused->state());
 
-        $this->assertSame([], $reconstituted->releaseEvents());
-        $this->assertSame(OrderStatus::RefusedByOperator, $reconstituted->state()->status);
-        $this->assertSame('2026-11-09T11:00:00.250000Z', $reconstituted->state()->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
-        $this->assertEquals($refused->state(), $reconstituted->state());
+        $this->assertSame([], $rebuilt->releaseEvents());
+        $this->assertSame(OrderStatus::RefusedByOperator, $rebuilt->state()->status);
+        $this->assertSame('2026-11-09T11:00:00.250000Z', $rebuilt->state()->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
+        $this->assertEquals($refused->state(), $rebuilt->state());
     }
 
     /**

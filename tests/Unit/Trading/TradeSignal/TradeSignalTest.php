@@ -76,30 +76,30 @@ final class TradeSignalTest extends TestCase
         $this->assertNull($tradeSignal->outcome());
     }
 
-    public function test_reconstitution_keeps_the_stored_state_of_a_received_trade_signal_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state_of_a_received_trade_signal_and_records_no_domain_events(): void
     {
         $received = TradeSignalBuilder::received();
 
-        $reconstituted = TradeSignal::fromStoredState($received->id(), $received->state());
+        $rebuilt = TradeSignal::fromStoredState($received->id(), $received->state());
 
-        $this->assertSame([], $reconstituted->releaseEvents());
-        $this->assertSame(TradeSignalBuilder::ID, $reconstituted->id()->toString());
-        $this->assertEquals($received->state(), $reconstituted->state());
-        $this->assertTrue($reconstituted->awaitsEvaluation());
+        $this->assertSame([], $rebuilt->releaseEvents());
+        $this->assertSame(TradeSignalBuilder::ID, $rebuilt->id()->toString());
+        $this->assertEquals($received->state(), $rebuilt->state());
+        $this->assertTrue($rebuilt->awaitsEvaluation());
     }
 
-    public function test_reconstitution_keeps_the_stored_outcome_of_a_rejected_trade_signal_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_outcome_of_a_rejected_trade_signal_and_records_no_domain_events(): void
     {
         $rejected = TradeSignalBuilder::rejected();
 
-        $reconstituted = TradeSignal::fromStoredState($rejected->id(), $rejected->state());
+        $rebuilt = TradeSignal::fromStoredState($rejected->id(), $rejected->state());
 
-        $this->assertSame([], $reconstituted->releaseEvents());
-        $this->assertEquals($rejected->state(), $reconstituted->state());
-        $this->assertEquals($rejected->outcome(), $reconstituted->outcome());
+        $this->assertSame([], $rebuilt->releaseEvents());
+        $this->assertEquals($rejected->state(), $rebuilt->state());
+        $this->assertEquals($rejected->outcome(), $rebuilt->outcome());
     }
 
-    public function test_reconstitution_refuses_a_stored_trade_signal_without_content_or_outcome(): void
+    public function test_rebuilding_refuses_a_stored_trade_signal_without_content_or_outcome(): void
     {
         $this->expectException(InvalidTradeSignalStateException::class);
         $this->expectExceptionMessage('A trade signal without valid content must have a signal outcome.');
