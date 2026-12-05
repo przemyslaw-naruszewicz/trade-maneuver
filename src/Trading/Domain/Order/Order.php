@@ -58,10 +58,10 @@ final class Order
         InvestmentConfigurationId $investmentConfigurationId,
         Instrument $instrument,
         LimitPrice $limitPrice,
-        OrderQuantity $quantity,
         OrderSettings $settings,
         DateTimeImmutable $createdAt,
-    ): self {
+    ): ?self {
+        $quantity = OrderQuantity::of(1);
         $order = new self(
             $id,
             $tradeSignalId,

@@ -14,7 +14,6 @@ use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
-use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
@@ -182,7 +181,6 @@ final class TradeSignal
             $investmentConfigurationId,
             $content->instrument,
             $limitPrice,
-            OrderQuantity::of($units),
             $settings,
             $createdAt,
         );
