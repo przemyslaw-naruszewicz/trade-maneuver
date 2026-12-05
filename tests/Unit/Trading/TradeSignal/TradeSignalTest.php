@@ -16,9 +16,11 @@ use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
+use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalValueException;
+use TradeManeuver\Trading\Domain\TradeSignal\NewTradeSignal;
 use TradeManeuver\Trading\Domain\TradeSignal\TradeSignal;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\ContractViolation;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\ContractViolations;
@@ -66,6 +68,25 @@ final class TradeSignalTest extends TestCase
         $second = new ContractViolation('direction', 'The field is required.');
 
         $this->assertSame([$first, $second], ContractViolations::of(...['first' => $first, 'second' => $second])->all());
+    }
+
+    public function test_receiving_returns_the_trade_signal_with_a_trade_signal_received_event(): void
+    {
+        $newTradeSignal = TradeSignal::receive(
+            new TradeSignalId(TradeSignalBuilder::ID),
+            new AnalyticsApplicationId('demo-analytics'),
+            TradeSignalBuilder::content(),
+            new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
+        );
+
+        $this->assertInstanceOf(NewTradeSignal::class, $newTradeSignal);
+        $this->assertSame(TradeSignalBuilder::ID, $newTradeSignal->tradeSignal->id()->toString());
+        $this->assertEquals(new TradeSignalReceived(
+            new TradeSignalId(TradeSignalBuilder::ID),
+            new AnalyticsApplicationId('demo-analytics'),
+            TradeSignalBuilder::content(),
+            new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
+        ), $newTradeSignal->event);
     }
 
     public function test_a_received_trade_signal_awaits_evaluation_without_an_outcome(): void
