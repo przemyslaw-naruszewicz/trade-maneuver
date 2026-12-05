@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Trading\Operator;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use TradeManeuver\Trading\Domain\Operator\Dto\OperatorStateDto;
+use TradeManeuver\Trading\Domain\Operator\Exception\InvalidOperatorStateException;
 use TradeManeuver\Trading\Domain\Operator\Exception\TotpCodeAlreadyUsedException;
 use TradeManeuver\Trading\Domain\Operator\Exception\TotpNotEnrolledException;
 use TradeManeuver\Trading\Domain\Operator\Operator;
@@ -125,6 +127,34 @@ final class OperatorTest extends TestCase
         $operator->acceptTotpCodeAt(new TotpTimestep(1000));
     }
 
+    /**
+     * @return iterable<string, array{?string, ?int}>
+     */
+    public static function storedStatesTheOperatorProduces(): iterable
+    {
+        yield 'no TOTP enrolment' => [null, null];
+        yield 'TOTP enrolled, no code accepted yet' => ['JBSWY3DPEHPK3PXP', null];
+        yield 'TOTP enrolled, a code accepted' => ['JBSWY3DPEHPK3PXP', 1000];
+    }
+
+    #[DataProvider('storedStatesTheOperatorProduces')]
+    public function test_a_stored_state_the_operator_produces_rebuilds(?string $totpSecret, ?int $lastAcceptedTotpTimestep): void
+    {
+        $state = $this->storedState($totpSecret, $lastAcceptedTotpTimestep);
+
+        $operator = Operator::fromStoredState(new OperatorId(self::ID), $state);
+
+        $this->assertEquals($state, $operator->state());
+    }
+
+    public function test_a_stored_operator_with_a_remembered_totp_time_step_but_no_totp_secret_is_refused(): void
+    {
+        $this->expectException(InvalidOperatorStateException::class);
+        $this->expectExceptionMessage('The stored operator "'.self::ID.'" remembers a TOTP time step, so it must have a TOTP secret.');
+
+        Operator::fromStoredState(new OperatorId(self::ID), $this->storedState(null, 1000));
+    }
+
     private function newOperator(): Operator
     {
         return Operator::create(new OperatorId(self::ID), new OperatorEmail('operator@example.test'), new PasswordHash('a-password-hash'));
@@ -136,5 +166,15 @@ final class OperatorTest extends TestCase
         $operator->enrolTotp(new TotpSecret('JBSWY3DPEHPK3PXP'));
 
         return $operator;
+    }
+
+    private function storedState(?string $totpSecret, ?int $lastAcceptedTotpTimestep): OperatorStateDto
+    {
+        return new OperatorStateDto(
+            new OperatorEmail('operator@example.test'),
+            new PasswordHash('a-password-hash'),
+            $totpSecret === null ? null : new TotpSecret($totpSecret),
+            $lastAcceptedTotpTimestep === null ? null : new TotpTimestep($lastAcceptedTotpTimestep),
+        );
     }
 }
