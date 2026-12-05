@@ -14,6 +14,7 @@ use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Exception\TradeSignalAlreadyHasAnOrderException;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistException;
@@ -113,6 +114,17 @@ final class OrderRepositoryTest extends TestCase
         $this->expectExceptionMessage('The order "'.OrderBuilder::ID.'" does not exist.');
 
         $this->app->make(OrderRepositoryInterface::class)->get(new OrderId(OrderBuilder::ID));
+    }
+
+    public function test_reading_an_order_stored_as_refused_by_the_operator_without_an_end_time_fails(): void
+    {
+        $repository = $this->app->make(OrderRepositoryInterface::class);
+        $repository->add($this->orderOf('10.00', '1000.00', '2.00'));
+        DB::table('trading_orders')->update(['status' => 'refused_by_operator', 'ended_at' => null]);
+
+        $this->expectException(InvalidOrderStateException::class);
+
+        $repository->get(new OrderId(OrderBuilder::ID));
     }
 
     public function test_the_next_identities_differ(): void
