@@ -58,7 +58,7 @@ final class BrowserTestOperatorSeeder extends Seeder
     private function bindTheFixedTotpSecret(Container $container): void
     {
         $authenticator = $container->make(TotpAuthenticatorInterface::class);
-        $container->instance(TotpAuthenticatorInterface::class, new readonly class($authenticator, new TotpSecret(self::TOTP_SECRET)) implements TotpAuthenticatorInterface
+        $container->instance(TotpAuthenticatorInterface::class, new readonly class ($authenticator, new TotpSecret(self::TOTP_SECRET)) implements TotpAuthenticatorInterface
         {
             public function __construct(private TotpAuthenticatorInterface $authenticator, private TotpSecret $secret) {}
 
