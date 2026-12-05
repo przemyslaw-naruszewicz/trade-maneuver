@@ -22,7 +22,7 @@ final readonly class CheckTradeSignalInstrumentCommandHandler
     public function __construct(
         private TradeSignalRepositoryInterface $tradeSignals,
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
-        private TradeSignalEvaluationStoreInterface $evaluations,
+        private TradeSignalEvaluationStoreInterface $evaluationStore,
         private EvaluationStepCompletion $stepCompletion,
         private ClockInterface $clock,
         private LoggerInterface $logger,
@@ -35,7 +35,7 @@ final readonly class CheckTradeSignalInstrumentCommandHandler
     {
         $id = $command->tradeSignalId;
         $tradeSignal = $this->tradeSignals->getLocked($id);
-        $progress = $this->evaluations->progressOf($id);
+        $progress = $this->evaluationStore->progressOf($id);
         if (! $tradeSignal->awaitsEvaluation() || $progress->hasPassed(EvaluationStep::InstrumentChecks)) {
             // A concurrent run of the job finished this step first.
             return;
@@ -45,7 +45,7 @@ final readonly class CheckTradeSignalInstrumentCommandHandler
         $investmentConfiguration = $this->investmentConfigurations->findByReference($reference)
             ?? throw InvestmentConfigurationDoesNotExistException::withReference($reference);
         $tradeSignal->checkInstrument($command->listing, $investmentConfiguration->currency(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
-        $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::InstrumentChecks);
+        $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::InstrumentChecks, $command->auditContext());
         if ($tradeSignal->awaitsEvaluation()) {
             $this->logger->info('A trade signal passed the instrument checks and awaits order creation.', ['signalId' => $id->toString()]);
         }

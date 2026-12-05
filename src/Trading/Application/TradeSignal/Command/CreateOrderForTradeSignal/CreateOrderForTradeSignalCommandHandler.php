@@ -25,9 +25,9 @@ final readonly class CreateOrderForTradeSignalCommandHandler
         private TradeSignalRepositoryInterface $tradeSignals,
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
         private OrderRepositoryInterface $orders,
-        private TradeSignalEvaluationStoreInterface $evaluations,
+        private TradeSignalEvaluationStoreInterface $evaluationStore,
         private EvaluationStepCompletion $stepCompletion,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private ClockInterface $clock,
     ) {}
 
@@ -38,7 +38,7 @@ final readonly class CreateOrderForTradeSignalCommandHandler
     {
         $id = $command->tradeSignalId;
         $tradeSignal = $this->tradeSignals->getLocked($id);
-        $progress = $this->evaluations->progressOf($id);
+        $progress = $this->evaluationStore->progressOf($id);
         if (! $tradeSignal->awaitsEvaluation() || $progress->hasPassed(EvaluationStep::OrderCreation)) {
             // The trade signal has a signal outcome, or a run of the job created its order before.
             return;
@@ -55,14 +55,14 @@ final readonly class CreateOrderForTradeSignalCommandHandler
             $this->clock->now(),
         );
         if ($order === null) {
-            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::OrderCreation);
+            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::OrderCreation, $command->auditContext());
 
             return;
         }
 
         $this->orders->add($order);
-        $this->domainEvents->dispatch($command->auditContext(), ...$order->releaseEvents());
+        $this->domainEventBus->dispatch($command->auditContext(), ...$order->releaseEvents());
         $progress->pass(EvaluationStep::OrderCreation, $this->clock->now());
-        $this->evaluations->save($progress);
+        $this->evaluationStore->save($progress);
     }
 }

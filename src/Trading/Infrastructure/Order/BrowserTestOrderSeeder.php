@@ -67,8 +67,8 @@ final class BrowserTestOrderSeeder extends Seeder
 
     public function __construct(
         private readonly CommandBusInterface $commandBus,
-        private readonly TradeSignalIntakeOrchestrator $intake,
-        private readonly TradeSignalEvaluationOrchestrator $evaluation,
+        private readonly TradeSignalIntakeOrchestrator $intakeOrchestrator,
+        private readonly TradeSignalEvaluationOrchestrator $evaluationOrchestrator,
     ) {}
 
     public function run(ClockInterface $clock): void
@@ -115,12 +115,12 @@ final class BrowserTestOrderSeeder extends Seeder
     {
         $id = Str::uuid7()->toString();
         $body = $this->messageBody($id, $tradeSignal, $seededAt);
-        $result = $this->intake->receive($body, self::ANALYTICS_APPLICATION);
+        $result = $this->intakeOrchestrator->receive($body, self::ANALYTICS_APPLICATION);
         if ($result !== TradeSignalIntakeResult::Accepted) {
             throw new RuntimeException(sprintf('The trade signal of %s was not accepted.', $tradeSignal['symbol']));
         }
         // No queue worker runs in the e2e environment, so the evaluation runs here.
-        $this->evaluation->evaluate(new TradeSignalId($id));
+        $this->evaluationOrchestrator->evaluate(new TradeSignalId($id));
 
         $orderId = OrderModel::query()->where('trade_signal_id', $id)->value('id');
         if (! is_string($orderId)) {

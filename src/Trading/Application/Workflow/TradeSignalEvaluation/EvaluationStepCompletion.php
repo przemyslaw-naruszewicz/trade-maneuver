@@ -21,12 +21,12 @@ final readonly class EvaluationStepCompletion
 {
     public function __construct(
         private TradeSignalRepositoryInterface $tradeSignals,
-        private TradeSignalEvaluationStoreInterface $evaluations,
-        private DomainEventBusInterface $domainEvents,
+        private TradeSignalEvaluationStoreInterface $evaluationStore,
+        private DomainEventBusInterface $domainEventBus,
         private ClockInterface $clock,
     ) {}
 
-    public function complete(TradeSignal $tradeSignal, TradeSignalEvaluationProgress $progress, EvaluationStep $step): void
+    public function complete(TradeSignal $tradeSignal, TradeSignalEvaluationProgress $progress, EvaluationStep $step, AuditContext $context): void
     {
         $this->tradeSignals->save($tradeSignal);
         $events = $tradeSignal->releaseEvents();
@@ -35,11 +35,11 @@ final readonly class EvaluationStepCompletion
                 throw new LogicException(sprintf('An evaluation step records only signal outcomes, not %s.', $event::class));
             }
         }
-        $this->domainEvents->dispatch(AuditContext::ofTradeManeuver(), ...$events);
+        $this->domainEventBus->dispatch($context, ...$events);
 
         if ($tradeSignal->awaitsEvaluation()) {
             $progress->pass($step, $this->clock->now());
-            $this->evaluations->save($progress);
+            $this->evaluationStore->save($progress);
         }
     }
 }

@@ -20,7 +20,7 @@ final readonly class EvaluateTradeSignalValidityAndDirectionCommandHandler
 {
     public function __construct(
         private TradeSignalRepositoryInterface $tradeSignals,
-        private TradeSignalEvaluationStoreInterface $evaluations,
+        private TradeSignalEvaluationStoreInterface $evaluationStore,
         private EvaluationStepCompletion $stepCompletion,
         private ClockInterface $clock,
         private LoggerInterface $logger,
@@ -40,10 +40,10 @@ final readonly class EvaluateTradeSignalValidityAndDirectionCommandHandler
             return null;
         }
 
-        $progress = $this->evaluations->progressOf($id);
+        $progress = $this->evaluationStore->progressOf($id);
         if (! $progress->hasPassed(EvaluationStep::ValidityAndDirection)) {
             $tradeSignal->evaluateValidityAndDirection($this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
-            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::ValidityAndDirection);
+            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::ValidityAndDirection, $command->auditContext());
         }
 
         if (! $tradeSignal->awaitsEvaluation() || $progress->hasPassed(EvaluationStep::InstrumentChecks)) {

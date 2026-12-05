@@ -23,15 +23,16 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceT
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 
 /**
- * Edits an investment configuration in the command's transaction with the handlers of its domain events. Trade signal evaluation
- * reads the investment configuration when it runs, so the edit applies to trade signals evaluated afterwards.
+ * Edits an investment configuration in the command's transaction with the handlers of its domain events. Trade signal
+ * evaluation reads the investment configuration when it runs, so the edit applies to trade signals evaluated
+ * afterwards.
  */
 final readonly class EditInvestmentConfigurationCommandHandler
 {
     public function __construct(
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
         private AnalyticsApplicationRegistryInterface $analyticsApplicationRegistry,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private ClockInterface $clock,
     ) {}
 
@@ -53,7 +54,7 @@ final readonly class EditInvestmentConfigurationCommandHandler
         [$orderAmount, $tolerance] = $this->orderSettingsOf($command, $investmentConfiguration);
         $investmentConfiguration->edit($orderAmount, $tolerance, $authorized, $registry, $this->clock->now());
         $this->investmentConfigurations->save($investmentConfiguration);
-        $this->domainEvents->dispatch($context, ...$investmentConfiguration->releaseEvents());
+        $this->domainEventBus->dispatch($context, ...$investmentConfiguration->releaseEvents());
     }
 
     /**

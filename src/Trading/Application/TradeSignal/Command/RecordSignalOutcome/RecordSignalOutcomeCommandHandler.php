@@ -24,7 +24,7 @@ final readonly class RecordSignalOutcomeCommandHandler
     public function __construct(
         private OrderRepositoryInterface $orders,
         private TradeSignalRepositoryInterface $tradeSignals,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private ClockInterface $clock,
         private LoggerInterface $logger,
     ) {}
@@ -50,6 +50,6 @@ final readonly class RecordSignalOutcomeCommandHandler
                 throw new LogicException(sprintf('The end of an order declines its trade signal and records nothing else, not %s.', $event::class));
             }
         }
-        $this->domainEvents->dispatch($command->auditContext(), ...$events);
+        $this->domainEventBus->dispatch($command->auditContext(), ...$events);
     }
 }

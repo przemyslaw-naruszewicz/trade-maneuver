@@ -21,7 +21,7 @@ final readonly class CreateInvestmentConfigurationCommandHandler
 {
     public function __construct(
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private AnalyticsApplicationRegistryInterface $analyticsApplicationRegistry,
     ) {}
 
@@ -44,7 +44,7 @@ final readonly class CreateInvestmentConfigurationCommandHandler
         }
 
         $this->investmentConfigurations->add($investmentConfiguration);
-        $this->domainEvents->dispatch($command->auditContext(), ...$investmentConfiguration->releaseEvents());
+        $this->domainEventBus->dispatch($command->auditContext(), ...$investmentConfiguration->releaseEvents());
     }
 
     /**

@@ -77,6 +77,5 @@ final class BrowserTestOperatorSeeder extends Seeder
                 return $this->authenticator->matchingTimestep($secret, $code);
             }
         });
-
     }
 }

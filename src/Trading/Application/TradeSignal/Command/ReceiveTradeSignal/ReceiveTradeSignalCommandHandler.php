@@ -39,7 +39,7 @@ final readonly class ReceiveTradeSignalCommandHandler
         private InboxInterface $inbox,
         private IntegrationEventPublisherInterface $integrationEventPublisher,
         private AuditTrailInterface $auditTrail,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private TradeSignalEvaluationQueueInterface $evaluationQueue,
     ) {}
 
@@ -60,7 +60,7 @@ final readonly class ReceiveTradeSignalCommandHandler
     {
         $tradeSignal = $this->tradeSignalOf($command);
         $this->tradeSignals->add($tradeSignal);
-        $this->domainEvents->dispatch($command->auditContext(), ...$tradeSignal->releaseEvents());
+        $this->domainEventBus->dispatch($command->auditContext(), ...$tradeSignal->releaseEvents());
         if ($tradeSignal->awaitsEvaluation()) {
             $this->evaluationQueue->enqueue($command->id);
         }

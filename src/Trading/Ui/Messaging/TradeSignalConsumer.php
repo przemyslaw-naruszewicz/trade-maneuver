@@ -31,7 +31,7 @@ final readonly class TradeSignalConsumer
 
     public function __construct(
         private AMQPConnectionConfig $connectionConfig,
-        private TradeSignalIntakeOrchestrator $intake,
+        private TradeSignalIntakeOrchestrator $intakeOrchestrator,
         private LoggerInterface $logger,
     ) {}
 
@@ -65,7 +65,7 @@ final readonly class TradeSignalConsumer
         $publisherIdentity = $message->has('user_id') ? (string) $message->get('user_id') : null;
         $context = $this->contextOf($message, $publisherIdentity);
         try {
-            $result = $this->intake->receive($message->getBody(), $publisherIdentity);
+            $result = $this->intakeOrchestrator->receive($message->getBody(), $publisherIdentity);
         } catch (Throwable $exception) {
             $message->nack(true);
             $this->logger->error('A trade signal delivery failed before commit and is requeued.', [...$context, 'exception' => $exception]);

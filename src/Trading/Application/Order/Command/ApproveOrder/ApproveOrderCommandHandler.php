@@ -20,15 +20,15 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 
 /**
- * Approves an order in the command's transaction with the handlers of its domain events. The end of signal validity is a fact
- * of the order's trade signal, which the approval reads but does not change.
+ * Approves an order in the command's transaction with the handlers of its domain events. The end of signal validity is
+ * a fact of the order's trade signal, which the approval reads but does not change.
  */
 final readonly class ApproveOrderCommandHandler
 {
     public function __construct(
         private OrderRepositoryInterface $orders,
         private TradeSignalRepositoryInterface $tradeSignals,
-        private DomainEventBusInterface $domainEvents,
+        private DomainEventBusInterface $domainEventBus,
         private ClockInterface $clock,
     ) {}
 
@@ -50,7 +50,7 @@ final readonly class ApproveOrderCommandHandler
             $validUntil = $this->tradeSignals->get($order->tradeSignalId())->validUntil();
             $order->approve($newLimitPrice, $validUntil, $this->clock->now());
             $this->orders->save($order);
-            $this->domainEvents->dispatch($command->auditContext(), ...$order->releaseEvents());
+            $this->domainEventBus->dispatch($command->auditContext(), ...$order->releaseEvents());
         } catch (OrderNotAwaitingApprovalException|OrderChangedConcurrentlyException $decidedFirst) {
             throw OrderAlreadyDecidedException::forOrder($orderId, $decidedFirst);
         } catch (OrderDoesNotExistException $missing) {
