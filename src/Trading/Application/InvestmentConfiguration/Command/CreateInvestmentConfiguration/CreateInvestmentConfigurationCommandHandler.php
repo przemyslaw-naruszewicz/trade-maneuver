@@ -61,9 +61,7 @@ final readonly class CreateInvestmentConfigurationCommandHandler
         foreach ($identifiers as $identifier) {
             $analyticsApplications[] = new AnalyticsApplicationId($identifier);
         }
-        $authorized = AuthorizedAnalyticsApplications::of(...$analyticsApplications);
-        $this->analyticsApplicationRegistry->known()->assertIncludesAll($authorized);
 
-        return $authorized;
+        return AuthorizedAnalyticsApplications::of(...$analyticsApplications);
     }
 }
