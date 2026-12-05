@@ -33,3 +33,13 @@ final class Machine
         return 'idle';
     }
 }
+
+final class StoredWidgetRepository implements WidgetRepositoryInterface
+{
+    public function add(Widget $widget): void {}
+
+    public function get(): Widget
+    {
+        return Widget::fromStoredState();
+    }
+}

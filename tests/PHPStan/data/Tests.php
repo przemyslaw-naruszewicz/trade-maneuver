@@ -13,4 +13,9 @@ final class WidgetTest extends TestCase
     {
         $widget->state();
     }
+
+    public function test_from_stored_state(): void
+    {
+        Widget::fromStoredState();
+    }
 }

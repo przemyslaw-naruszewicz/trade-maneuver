@@ -15,6 +15,11 @@ final class Widget
     {
         return $this->state();
     }
+
+    public static function fromStoredState(): self
+    {
+        return new self;
+    }
 }
 
 final class WidgetStateDto {}
