@@ -18,7 +18,7 @@ The Ui layer and the queue jobs send commands through `CommandBusInterface`, a p
 
 A command that changes state implements `TransactionalCommandInterface`. A command whose aggregates record events also implements `AuditedCommandInterface`, which provides the `AuditContext` for those events. Commands that record no events, such as the operator's account commands, provide no context. For a transactional command the middleware:
 
-1. refuses the command if a transaction is already open, so that a command never runs as a savepoint inside another command;
+1. refuses the command if another transactional command is still running, so that a command never runs as a savepoint inside another command. The middleware tracks its own commands instead of the connection's transaction level, so a command still runs inside a transaction that no command opened, such as the one `RefreshDatabase` opens around a feature test;
 2. opens the transaction through `TransactionManagerInterface`;
 3. runs the handler;
 4. dispatches the events recorded during the handler through `DomainEventBusInterface` with the command's context, and fails if a command without a context recorded an event;
@@ -40,7 +40,7 @@ A throwaway spike outside the repository ran the design on `Illuminate\Bus\Dispa
 - an aggregate change and its audit record commit together, and an operation that records no event writes no audit record;
 - a failing domain event handler rolls back the aggregate change and its audit records, and the next command dispatches only its own events;
 - an orchestrator's steps commit separately, each with its own context, and a failure in the second step leaves the first committed;
-- a transactional command sent inside an open transaction is refused instead of becoming a savepoint;
+- a transactional command sent from a running transactional command is refused, while a command sent inside an outer transaction that no command opened runs as a savepoint and disappears with the outer rollback;
 - an event recorded outside a transactional command is refused;
 - a domain unit test needs only a plain recorder, with no container or database.
 
@@ -66,5 +66,6 @@ A throwaway spike outside the repository ran the design on `Illuminate\Bus\Dispa
 - The recorder holds state in long-running processes. Its frames keep commands apart, and a failed command closes its frame.
 - A command that starts recording events must also become an audited command; until it does, the middleware fails it.
 - A future transaction retry belongs in the middleware and reruns the whole handler, so every attempt loads or creates a fresh aggregate and starts an empty frame.
+- In feature tests that use `RefreshDatabase`, a command runs as a savepoint inside the test's transaction, as the use cases' transactions do today. Tests that need real commits, such as the atomicity and concurrency tests, keep using `DatabaseTruncation`.
 - Queries do not go through the bus.
 - architecture.md changes its domain events rule, its rule that application handlers define the transaction boundary, its retry rule, and its target layout. ADR-0007's References get a short note that use cases no longer open their own transactions.
