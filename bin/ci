@@ -7,8 +7,9 @@ case "${CI_WITH_MUTATION:-1}" in
     0) composer_script=ci:checks ;;
     1) composer_script=ci ;;
     diff) composer_script=ci:diff ;;
+    only) composer_script=ci:mutation ;;
     *)
-        echo "CI_WITH_MUTATION must be 0, 1, or diff." >&2
+        echo "CI_WITH_MUTATION must be 0, 1, diff, or only." >&2
         exit 1
         ;;
 esac

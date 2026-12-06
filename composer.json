@@ -84,6 +84,10 @@
             "@ci:checks",
             "@test:mutation:diff"
         ],
+        "ci:mutation": [
+            "Composer\\Config::disableProcessTimeout",
+            "@test:mutation"
+        ],
         "ci:checks": [
             "Composer\\Config::disableProcessTimeout",
             "@composer validate",
