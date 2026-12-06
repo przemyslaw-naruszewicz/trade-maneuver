@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use Throwable;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
@@ -45,7 +46,7 @@ final class OrderApprovalTest extends TestCase
 
         $refusal = null;
         try {
-            $order->approve(LimitPrice::of($amount, $currencyCode), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT));
+            $order->approve(LimitPrice::of($amount, $currencyCode), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT), new TestDomainEventRecorder);
         } catch (Throwable $caught) {
             $refusal = $caught;
         }
@@ -58,7 +59,7 @@ final class OrderApprovalTest extends TestCase
     {
         $order = OrderBuilder::awaitingApproval();
 
-        $order->approve(LimitPrice::of('0.01', 'EUR'), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT));
+        $order->approve(LimitPrice::of('0.01', 'EUR'), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT), new TestDomainEventRecorder);
 
         $state = $order->state();
         $this->assertSame(OrderStatus::Approved, $state->status);
@@ -70,7 +71,7 @@ final class OrderApprovalTest extends TestCase
     {
         $order = OrderBuilder::awaitingApproval();
 
-        $order->approve(null, $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT));
+        $order->approve(null, $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT), new TestDomainEventRecorder);
 
         $state = $order->state();
         $this->assertSame(OrderStatus::Approved, $state->status);
@@ -93,7 +94,7 @@ final class OrderApprovalTest extends TestCase
     {
         $order = OrderBuilder::awaitingApproval();
 
-        $order->approve(LimitPrice::of($newLimitPrice, 'EUR'), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT));
+        $order->approve(LimitPrice::of($newLimitPrice, 'EUR'), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT), new TestDomainEventRecorder);
 
         $state = $order->state();
         $this->assertSame($newLimitPrice, $state->limitPrice->amount());
@@ -108,7 +109,7 @@ final class OrderApprovalTest extends TestCase
         $refusal = null;
         try {
             // 1000.00 EUR buys no unit at 1000.01 EUR.
-            $order->approve(LimitPrice::of('1000.01', 'EUR'), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT));
+            $order->approve(LimitPrice::of('1000.01', 'EUR'), $this->validUntil(), new DateTimeImmutable(self::APPROVED_AT), new TestDomainEventRecorder);
         } catch (Throwable $caught) {
             $refusal = $caught;
         }
@@ -133,7 +134,7 @@ final class OrderApprovalTest extends TestCase
 
         $refusal = null;
         try {
-            $order->approve(null, $this->validUntil(), new DateTimeImmutable($approvedAt));
+            $order->approve(null, $this->validUntil(), new DateTimeImmutable($approvedAt), new TestDomainEventRecorder);
         } catch (Throwable $caught) {
             $refusal = $caught;
         }
@@ -146,7 +147,7 @@ final class OrderApprovalTest extends TestCase
     {
         $order = OrderBuilder::awaitingApproval();
 
-        $order->approve(null, $this->validUntil(), new DateTimeImmutable('2026-11-10T15:59:59.999999Z'));
+        $order->approve(null, $this->validUntil(), new DateTimeImmutable('2026-11-10T15:59:59.999999Z'), new TestDomainEventRecorder);
 
         $this->assertSame(OrderStatus::Approved, $order->state()->status);
     }

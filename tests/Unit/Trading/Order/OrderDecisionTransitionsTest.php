@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use Throwable;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
@@ -28,14 +29,15 @@ final class OrderDecisionTransitionsTest extends TestCase
 
     public function test_an_order_awaiting_approval_can_be_approved(): void
     {
-        $order = $this->orderAwaitingApproval();
+        $order = OrderBuilder::awaitingApproval();
+        $recorder = new TestDomainEventRecorder;
 
-        $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::DECIDED_AT));
+        $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::DECIDED_AT), $recorder);
 
         $state = $order->state();
         $this->assertSame(OrderStatus::Approved, $state->status);
         $this->assertNull($state->endedAt, 'An approved order has not ended.');
-        $events = $order->releaseEvents();
+        $events = $recorder->events();
         $this->assertCount(1, $events);
         $event = $events[0];
         $this->assertInstanceOf(OrderApproved::class, $event);
@@ -50,9 +52,10 @@ final class OrderDecisionTransitionsTest extends TestCase
 
     public function test_an_order_awaiting_approval_can_be_refused_which_ends_it(): void
     {
-        $order = $this->orderAwaitingApproval();
+        $order = OrderBuilder::awaitingApproval();
+        $recorder = new TestDomainEventRecorder;
 
-        $order->refuse(new DateTimeImmutable(self::DECIDED_AT));
+        $order->refuse(new DateTimeImmutable(self::DECIDED_AT), $recorder);
 
         $state = $order->state();
         $this->assertSame(OrderStatus::RefusedByOperator, $state->status);
@@ -60,7 +63,7 @@ final class OrderDecisionTransitionsTest extends TestCase
         $this->assertSame(98, $state->quantity->units());
         $this->assertNotNull($state->endedAt);
         $this->assertSame(self::DECIDED_AT, $state->endedAt->format('Y-m-d\TH:i:s.u\Z'));
-        $events = $order->releaseEvents();
+        $events = $recorder->events();
         $this->assertCount(1, $events);
         $event = $events[0];
         $this->assertInstanceOf(OrderRefused::class, $event);
@@ -72,12 +75,12 @@ final class OrderDecisionTransitionsTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{Closure(Order): void, Closure(Order): void}>
+     * @return iterable<string, array{Closure(Order, TestDomainEventRecorder): void, Closure(Order, TestDomainEventRecorder): void}>
      */
     public static function decisionsAfterADecision(): iterable
     {
-        $approve = static fn (Order $order) => $order->approve(null, new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::DECIDED_AT));
-        $refuse = static fn (Order $order) => $order->refuse(new DateTimeImmutable(self::DECIDED_AT));
+        $approve = static fn (Order $order, TestDomainEventRecorder $recorder) => $order->approve(null, new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::DECIDED_AT), $recorder);
+        $refuse = static fn (Order $order, TestDomainEventRecorder $recorder) => $order->refuse(new DateTimeImmutable(self::DECIDED_AT), $recorder);
 
         yield 'approving an approved order' => [$approve, $approve];
         yield 'refusing an approved order' => [$approve, $refuse];
@@ -86,34 +89,26 @@ final class OrderDecisionTransitionsTest extends TestCase
     }
 
     /**
-     * @param  Closure(Order): void  $firstDecision
-     * @param  Closure(Order): void  $secondDecision
+     * @param  Closure(Order, TestDomainEventRecorder): void  $firstDecision
+     * @param  Closure(Order, TestDomainEventRecorder): void  $secondDecision
      */
     #[DataProvider('decisionsAfterADecision')]
-    public function test_an_order_that_is_no_longer_awaiting_approval_cannot_be_decided_again(Closure $firstDecision, Closure $secondDecision): void
+    public function test_an_order_that_is_no_longer_awaiting_approval_cannot_be_decided_again_and_records_nothing(Closure $firstDecision, Closure $secondDecision): void
     {
-        $order = $this->orderAwaitingApproval();
-        $firstDecision($order);
-        $order->releaseEvents();
+        $order = OrderBuilder::awaitingApproval();
+        $firstDecision($order, new TestDomainEventRecorder);
         $decided = $order->state();
+        $recorder = new TestDomainEventRecorder;
 
         $refusal = null;
         try {
-            $secondDecision($order);
+            $secondDecision($order, $recorder);
         } catch (Throwable $caught) {
             $refusal = $caught;
         }
 
         $this->assertInstanceOf(OrderNotAwaitingApprovalException::class, $refusal);
         $this->assertEquals($decided, $order->state());
-        $this->assertSame([], $order->releaseEvents());
-    }
-
-    private function orderAwaitingApproval(): Order
-    {
-        $order = OrderBuilder::awaitingApproval();
-        $order->releaseEvents();
-
-        return $order;
+        $this->assertSame([], $recorder->events());
     }
 }
