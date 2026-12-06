@@ -11,6 +11,7 @@ use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionProperty;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidLimitPriceToleranceException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidOrderAmountException;
@@ -31,6 +32,16 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount
 final class InvestmentConfigurationEditTest extends TestCase
 {
     private const string EDITED_AT = '2026-11-09T11:00:00Z';
+
+    /** The recorder of the edits; the builder's creation records into a recorder of its own. */
+    private TestDomainEventRecorder $recorder;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->recorder = new TestDomainEventRecorder;
+    }
 
     /**
      * @return iterable<string, array{string, string}>
@@ -64,7 +75,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_rejects_a_limit_price_tolerance_outside_0_to_5_percent_and_changes_nothing(string $percentage): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->assertRejected(
             InvalidLimitPriceToleranceException::class,
@@ -103,7 +113,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_rejects_an_order_amount_that_is_not_greater_than_zero_in_eur_with_two_decimal_places_and_changes_nothing(string $exception, Closure $orderAmount): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->assertRejected(
             $exception,
@@ -135,7 +144,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_rejects_an_analytics_application_outside_the_registry_and_changes_nothing(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->assertRejected(
             UnknownAnalyticsApplicationException::class,
@@ -171,7 +179,6 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_records_one_investment_configuration_edited_event_with_the_previous_and_the_new_values(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->edit(
             $investmentConfiguration,
@@ -179,7 +186,7 @@ final class InvestmentConfigurationEditTest extends TestCase
             authorized: AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
         );
 
-        $events = $investmentConfiguration->releaseEvents();
+        $events = $this->recorder->events();
         $this->assertCount(1, $events);
         $event = $events[0];
         $this->assertInstanceOf(InvestmentConfigurationEdited::class, $event);
@@ -194,19 +201,18 @@ final class InvestmentConfigurationEditTest extends TestCase
         $this->assertSame(['demo-analytics', 'demo-analytics-2'], $event->authorizedAnalyticsApplications->identifiers());
         $this->assertTrue($event->authorizedAnalyticsApplicationsChanged());
         $this->assertEquals(new DateTimeImmutable(self::EDITED_AT), $event->editedAt);
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
     }
 
     public function test_an_edit_that_changes_only_the_limit_price_tolerance_marks_only_that_change(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('1.5'));
-        $this->assertSame([], $investmentConfiguration->releaseEvents(), '1.5 % is the stored 1.50 %, so nothing changed.');
+        $this->assertSame([], $this->recorder->events(), '1.5 % is the stored 1.50 %, so nothing changed.');
         $this->edit($investmentConfiguration, tolerance: LimitPriceTolerance::fromPercentage('2.00'));
 
-        $event = $investmentConfiguration->releaseEvents()[0] ?? null;
+        $this->assertCount(1, $this->recorder->events());
+        $event = $this->recorder->events()[0];
         $this->assertInstanceOf(InvestmentConfigurationEdited::class, $event);
         $this->assertFalse($event->orderAmountChanged());
         $this->assertTrue($event->limitPriceToleranceChanged());
@@ -216,11 +222,10 @@ final class InvestmentConfigurationEditTest extends TestCase
     public function test_an_edit_that_changes_nothing_records_no_event(): void
     {
         $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
-        $investmentConfiguration->releaseEvents();
 
         $this->edit($investmentConfiguration, orderAmount: OrderAmount::of('200', 'EUR'));
 
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
+        $this->assertSame([], $this->recorder->events());
     }
 
     public function test_the_edited_event_is_readonly(): void
@@ -241,6 +246,7 @@ final class InvestmentConfigurationEditTest extends TestCase
             $authorized ?? AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
             $registry ?? self::registry(),
             new DateTimeImmutable(self::EDITED_AT),
+            $this->recorder,
         );
     }
 
@@ -268,6 +274,6 @@ final class InvestmentConfigurationEditTest extends TestCase
 
         $this->assertInstanceOf($exception, $thrown);
         $this->assertEquals($before, $investmentConfiguration->state());
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
+        $this->assertSame([], $this->recorder->events());
     }
 }
