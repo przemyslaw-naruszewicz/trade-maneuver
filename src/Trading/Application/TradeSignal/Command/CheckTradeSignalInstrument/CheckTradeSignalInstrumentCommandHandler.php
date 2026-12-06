@@ -9,6 +9,7 @@ use Psr\Log\LoggerInterface;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\EvaluationStep;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\EvaluationStepCompletion;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
@@ -24,6 +25,7 @@ final readonly class CheckTradeSignalInstrumentCommandHandler
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
         private TradeSignalEvaluationStoreInterface $evaluationStore,
         private EvaluationStepCompletion $stepCompletion,
+        private DomainEventRecorderInterface $recorder,
         private ClockInterface $clock,
         private LoggerInterface $logger,
     ) {}
@@ -44,8 +46,14 @@ final readonly class CheckTradeSignalInstrumentCommandHandler
         $reference = $tradeSignal->investmentConfigurationRef();
         $investmentConfiguration = $this->investmentConfigurations->findByReference($reference)
             ?? throw InvestmentConfigurationDoesNotExistException::withReference($reference);
-        $tradeSignal->checkInstrument($command->listing, $investmentConfiguration->currency(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
-        $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::InstrumentChecks, $command->auditContext());
+        $tradeSignal->checkInstrument(
+            $command->listing,
+            $investmentConfiguration->currency(),
+            $this->tradeSignals->nextOutcomeIdentity(),
+            $this->clock->now(),
+            $this->recorder,
+        );
+        $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::InstrumentChecks);
         if ($tradeSignal->awaitsEvaluation()) {
             $this->logger->info('A trade signal passed the instrument checks and awaits order creation.', ['signalId' => $id->toString()]);
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Domain\InvestmentConfiguration;
 
 use DateTimeImmutable;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Dto\InvestmentConfigurationStateDto;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
@@ -23,9 +24,6 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettin
 
 final class InvestmentConfiguration
 {
-    /** @var list<InvestmentConfigurationCreated|InvestmentConfigurationEdited> */
-    private array $recordedEvents = [];
-
     private function __construct(
         private readonly InvestmentConfigurationId $id,
         private readonly InvestmentConfigurationRef $reference,
@@ -40,7 +38,8 @@ final class InvestmentConfiguration
     }
 
     /**
-     * Creates an investment configuration whose authorized analytics applications must all be in the registry.
+     * Creates an investment configuration whose authorized analytics applications must all be in the registry, and
+     * records `InvestmentConfigurationCreated`.
      *
      * @throws OrderAmountCurrencyMismatchException
      * @throws UnknownAnalyticsApplicationException
@@ -54,6 +53,7 @@ final class InvestmentConfiguration
         LimitPriceTolerance $limitPriceTolerance,
         AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
         KnownAnalyticsApplications $registry,
+        DomainEventRecorderInterface $recorder,
     ): self {
         $registry->assertIncludesAll($authorizedAnalyticsApplications);
         $configuration = new self(
@@ -66,7 +66,7 @@ final class InvestmentConfiguration
             $authorizedAnalyticsApplications,
             1,
         );
-        $configuration->recordedEvents[] = new InvestmentConfigurationCreated(
+        $recorder->record(new InvestmentConfigurationCreated(
             $id,
             $reference,
             $currency,
@@ -74,7 +74,7 @@ final class InvestmentConfiguration
             $orderAmount,
             $limitPriceTolerance,
             $authorizedAnalyticsApplications,
-        );
+        ));
 
         return $configuration;
     }
@@ -128,8 +128,9 @@ final class InvestmentConfiguration
     /**
      * Edits what the operator may change: the order amount, the limit price tolerance, and the authorized analytics
      * applications, which must all be in the registry. The reference, the currency, and the brokerage account never
-     * change. An edit that changes a value records one event with the previous and the new values; orders keep their
-     * settings snapshot, so the edit applies only to trade signals evaluated afterwards.
+     * change. An edit that changes a value records `InvestmentConfigurationEdited` with the previous and the new values,
+     * and an edit that changes nothing records nothing. Orders keep their settings snapshot, so the edit applies only to
+     * trade signals evaluated afterwards.
      *
      * @throws OrderAmountCurrencyMismatchException
      * @throws UnknownAnalyticsApplicationException
@@ -140,6 +141,7 @@ final class InvestmentConfiguration
         AuthorizedAnalyticsApplications $authorizedAnalyticsApplications,
         KnownAnalyticsApplications $registry,
         DateTimeImmutable $editedAt,
+        DomainEventRecorderInterface $recorder,
     ): void {
         $this->assertOrderAmountInCurrency($orderAmount);
         $registry->assertIncludesAll($authorizedAnalyticsApplications);
@@ -161,7 +163,7 @@ final class InvestmentConfiguration
         $this->orderAmount = $orderAmount;
         $this->limitPriceTolerance = $limitPriceTolerance;
         $this->authorizedAnalyticsApplications = $authorizedAnalyticsApplications;
-        $this->recordedEvents[] = $edited;
+        $recorder->record($edited);
     }
 
     public function state(): InvestmentConfigurationStateDto
@@ -189,20 +191,5 @@ final class InvestmentConfiguration
                 $orderAmount->currency()->getCurrencyCode(),
             ));
         }
-    }
-
-    /**
-     * Each operation records at most one event, so a mutant that keeps just the first event is equivalent.
-     *
-     * @infection-ignore-all
-     *
-     * @return list<InvestmentConfigurationCreated|InvestmentConfigurationEdited>
-     */
-    public function releaseEvents(): array
-    {
-        $events = $this->recordedEvents;
-        $this->recordedEvents = [];
-
-        return $events;
     }
 }

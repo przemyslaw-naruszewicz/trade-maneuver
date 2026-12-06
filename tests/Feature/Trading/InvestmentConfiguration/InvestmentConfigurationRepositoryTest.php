@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
@@ -48,6 +49,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
                 new AnalyticsApplicationId('demo-research'),
                 new AnalyticsApplicationId('demo-analytics'),
             ),
+            new TestDomainEventRecorder,
         );
 
         $repository->add($investmentConfiguration);
@@ -62,7 +64,6 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
         $this->assertSame('EUR', $state->orderAmount->currency()->getCurrencyCode());
         $this->assertSame('4.99', $state->limitPriceTolerance->toString());
         $this->assertSame(['demo-analytics', 'demo-research'], $state->authorizedAnalyticsApplications->identifiers());
-        $this->assertSame([], $reloaded->releaseEvents());
     }
 
     public function test_amounts_are_stored_in_exact_numeric_columns(): void
@@ -76,6 +77,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
             LimitPriceTolerance::fromPercentage('4.99'),
             AuthorizedAnalyticsApplications::of(),
             KnownAnalyticsApplications::of(),
+            new TestDomainEventRecorder,
         ));
 
         $stored = DB::selectOne(<<<'SQL'
@@ -102,6 +104,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
             LimitPriceTolerance::fromPercentage('1.50'),
             AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
             KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
+            new TestDomainEventRecorder,
         );
         $repository->add($investmentConfiguration);
 
@@ -136,6 +139,7 @@ final class InvestmentConfigurationRepositoryTest extends TestCase
             AuthorizedAnalyticsApplications::of(),
             KnownAnalyticsApplications::of(),
             new DateTimeImmutable('2026-11-09T11:00:00Z'),
+            new TestDomainEventRecorder,
         );
         $repository->save($loaded);
 

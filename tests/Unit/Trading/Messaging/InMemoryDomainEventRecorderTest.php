@@ -20,4 +20,59 @@ final class InMemoryDomainEventRecorderTest extends TestCase
 
         $recorder->record(new stdClass);
     }
+
+    public function test_the_open_frame_holds_the_events_of_the_running_command_in_the_order_of_recording(): void
+    {
+        $recorder = new InMemoryDomainEventRecorder;
+        $first = new stdClass;
+        $second = new stdClass;
+
+        $recorder->openFrame('DemoCommand');
+        $recorder->record($first);
+        $recorder->record($second);
+
+        $this->assertSame([$first, $second], $recorder->frameEvents());
+    }
+
+    public function test_a_frame_is_refused_while_the_frame_of_another_command_is_open(): void
+    {
+        $recorder = new InMemoryDomainEventRecorder;
+        $recorder->openFrame('FirstDemoCommand');
+        $event = new stdClass;
+        $recorder->record($event);
+
+        try {
+            $recorder->openFrame('SecondDemoCommand');
+            $this->fail('The second frame was expected to be refused.');
+        } catch (LogicException $refusal) {
+            $this->assertSame('SecondDemoCommand is refused: another command is still running, FirstDemoCommand.', $refusal->getMessage());
+        }
+
+        $this->assertSame([$event], $recorder->frameEvents());
+    }
+
+    public function test_closing_the_frame_discards_its_events_and_ends_the_command(): void
+    {
+        $recorder = new InMemoryDomainEventRecorder;
+        $recorder->openFrame('FirstDemoCommand');
+        $recorder->record(new stdClass);
+
+        $recorder->closeFrame();
+
+        $this->assertSame([], $recorder->frameEvents());
+        $this->expectException(LogicException::class);
+        $recorder->record(new stdClass);
+    }
+
+    public function test_the_next_frame_starts_empty(): void
+    {
+        $recorder = new InMemoryDomainEventRecorder;
+        $recorder->openFrame('FirstDemoCommand');
+        $recorder->record(new stdClass);
+        $recorder->closeFrame();
+
+        $recorder->openFrame('SecondDemoCommand');
+
+        $this->assertSame([], $recorder->frameEvents());
+    }
 }

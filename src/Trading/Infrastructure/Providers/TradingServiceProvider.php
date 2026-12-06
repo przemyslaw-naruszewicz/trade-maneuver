@@ -67,6 +67,7 @@ use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignal
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
@@ -85,6 +86,7 @@ use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
 use TradeManeuver\Trading\Infrastructure\InvestmentConfiguration\InvestmentConfigurationRepository;
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
 use TradeManeuver\Trading\Infrastructure\Messaging\Inbox\PostgresInbox;
+use TradeManeuver\Trading\Infrastructure\Messaging\InMemoryDomainEventRecorder;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedSignalOutcomeRecording;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedTradeSignalEvaluation;
 use TradeManeuver\Trading\Infrastructure\Messaging\LaravelCommandBus;
@@ -197,12 +199,19 @@ final class TradingServiceProvider extends ServiceProvider
             fn ($app): LaravelDomainEventBus => new LaravelDomainEventBus(new EventDispatcher($app)),
         );
         $this->app->alias(LaravelDomainEventBus::class, DomainEventBusInterface::class);
+        // One recorder for the process, so the handlers record into the frames that the middleware opens.
+        $this->app->singleton(InMemoryDomainEventRecorder::class);
+        $this->app->alias(InMemoryDomainEventRecorder::class, DomainEventRecorderInterface::class);
         $this->app->singleton(
             CommandBusInterface::class,
             fn ($app): LaravelCommandBus => new LaravelCommandBus(
                 $app,
                 self::COMMAND_HANDLERS,
-                new CommandTransactionMiddleware($app->make(TransactionManagerInterface::class)),
+                new CommandTransactionMiddleware(
+                    $app->make(TransactionManagerInterface::class),
+                    $app->make(InMemoryDomainEventRecorder::class),
+                    $app->make(DomainEventBusInterface::class),
+                ),
             ),
         );
         $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);

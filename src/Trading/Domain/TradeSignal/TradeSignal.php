@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Domain\TradeSignal;
 
 use DateTimeImmutable;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
@@ -33,9 +34,6 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
 final class TradeSignal
 {
-    /** @var list<TradeSignalReceived|TradeSignalRejected|TradeSignalDeclined> */
-    private array $recordedEvents = [];
-
     /**
      * @throws InvalidTradeSignalStateException
      */
@@ -52,22 +50,24 @@ final class TradeSignal
     }
 
     /**
-     * Stores a valid trade signal, which then awaits evaluation.
+     * Stores a valid trade signal, which then awaits evaluation, and records `TradeSignalReceived`.
      */
     public static function receive(
         TradeSignalId $id,
         AnalyticsApplicationId $source,
         TradeSignalContent $content,
         DateTimeImmutable $receivedAt,
+        DomainEventRecorderInterface $recorder,
     ): self {
         $tradeSignal = new self($id, $source, $receivedAt, $content, null);
-        $tradeSignal->recordedEvents[] = new TradeSignalReceived($id, $source, $content, $receivedAt);
+        $recorder->record(new TradeSignalReceived($id, $source, $content, $receivedAt));
 
         return $tradeSignal;
     }
 
     /**
-     * Ends a trade signal whose message violates the contract with the signal outcome `SignalRejected`.
+     * Ends a trade signal whose message violates the contract with the signal outcome `SignalRejected`, and records
+     * `TradeSignalRejected`.
      */
     public static function reject(
         TradeSignalId $id,
@@ -75,10 +75,11 @@ final class TradeSignal
         ContractViolations $violations,
         SignalOutcomeId $outcomeId,
         DateTimeImmutable $rejectedAt,
+        DomainEventRecorderInterface $recorder,
     ): self {
         $outcome = SignalOutcome::rejection($outcomeId, $violations, $rejectedAt);
         $tradeSignal = new self($id, $source, $rejectedAt, null, $outcome);
-        $tradeSignal->recordedEvents[] = new TradeSignalRejected($id, $source, $outcome, $violations);
+        $recorder->record(new TradeSignalRejected($id, $source, $outcome, $violations));
 
         return $tradeSignal;
     }
@@ -115,18 +116,22 @@ final class TradeSignal
     /**
      * The evaluation checks that need no broker, in this order: a trade signal whose validity has ended by the time of
      * evaluation ends with `SignalDeclined` and the reason `SignalExpired`, and a short one with the reason
-     * `UnsupportedDirection`. A trade signal that passes both awaits the instrument checks.
+     * `UnsupportedDirection`. A decline records `TradeSignalDeclined`. A trade signal that passes both awaits the
+     * instrument checks and records nothing.
      *
      * @throws InvalidTradeSignalStateException when the trade signal already has a signal outcome
      */
-    public function evaluateValidityAndDirection(SignalOutcomeId $outcomeId, DateTimeImmutable $evaluatedAt): void
-    {
+    public function evaluateValidityAndDirection(
+        SignalOutcomeId $outcomeId,
+        DateTimeImmutable $evaluatedAt,
+        DomainEventRecorderInterface $recorder,
+    ): void {
         $content = $this->contentAwaitingEvaluation();
 
         if ($evaluatedAt >= $content->validUntil->dateTime()) {
-            $this->decline(DeclineReason::SignalExpired, $outcomeId, $evaluatedAt);
+            $this->decline(DeclineReason::SignalExpired, $outcomeId, $evaluatedAt, $recorder);
         } elseif ($content->direction === Direction::Short) {
-            $this->decline(DeclineReason::UnsupportedDirection, $outcomeId, $evaluatedAt);
+            $this->decline(DeclineReason::UnsupportedDirection, $outcomeId, $evaluatedAt, $recorder);
         }
     }
 
@@ -135,8 +140,9 @@ final class TradeSignal
      * or unavailable instrument ends the trade signal with `SignalDeclined` and the reason `InstrumentUnavailable`. A
      * reference price in a currency other than the instrument's quote currency then ends it with `SignalRejected`, a
      * contract violation that only the broker's listing reveals. Last, an instrument quoted in a currency other than
-     * the investment configuration's ends it with `SignalDeclined` and the reason `UnsupportedCurrency`. A trade signal
-     * that passes them awaits order creation.
+     * the investment configuration's ends it with `SignalDeclined` and the reason `UnsupportedCurrency`. A decline
+     * records `TradeSignalDeclined` and a rejection `TradeSignalRejected`. A trade signal that passes them awaits order
+     * creation and records nothing.
      *
      * @throws InvalidTradeSignalStateException when the trade signal already has a signal outcome
      */
@@ -145,25 +151,27 @@ final class TradeSignal
         InvestmentConfigurationCurrency $investmentConfigurationCurrency,
         SignalOutcomeId $outcomeId,
         DateTimeImmutable $checkedAt,
+        DomainEventRecorderInterface $recorder,
     ): void {
         $content = $this->contentAwaitingEvaluation();
 
         if ($listing === null || ! $listing->isAvailable()) {
-            $this->decline(DeclineReason::InstrumentUnavailable, $outcomeId, $checkedAt);
+            $this->decline(DeclineReason::InstrumentUnavailable, $outcomeId, $checkedAt, $recorder);
         } elseif ($content->referencePrice->currencyCode() !== $listing->quoteCurrency()->getCurrencyCode()) {
             $this->rejectAtEvaluation(ContractViolations::of(new ContractViolation(
                 'referencePrice.currency',
                 sprintf('The reference price currency must be the instrument\'s quote currency %s.', $listing->quoteCurrency()->getCurrencyCode()),
-            )), $outcomeId, $checkedAt);
+            )), $outcomeId, $checkedAt, $recorder);
         } elseif (! $listing->quoteCurrency()->isEqualTo($investmentConfigurationCurrency->currency())) {
-            $this->decline(DeclineReason::UnsupportedCurrency, $outcomeId, $checkedAt);
+            $this->decline(DeclineReason::UnsupportedCurrency, $outcomeId, $checkedAt, $recorder);
         }
     }
 
     /**
      * Creates the order that a trade signal which passed evaluation leads to, priced and sized from the investment
-     * configuration's order settings. When the order amount cannot buy one unit at the limit price, there is no order:
-     * the trade signal ends with `SignalDeclined` and the reason `OrderAmountTooSmall`.
+     * configuration's order settings, which records `OrderCreated`. When the order amount cannot buy one unit at the
+     * limit price, there is no order: the trade signal ends with `SignalDeclined` and the reason `OrderAmountTooSmall`,
+     * and records `TradeSignalDeclined`.
      *
      * @return Order|null the order awaiting approval, or null when the trade signal is declined
      *
@@ -175,6 +183,7 @@ final class TradeSignal
         OrderSettings $settings,
         SignalOutcomeId $outcomeId,
         DateTimeImmutable $createdAt,
+        DomainEventRecorderInterface $recorder,
     ): ?Order {
         $content = $this->contentAwaitingEvaluation();
         $order = Order::createAwaitingApproval(
@@ -185,9 +194,10 @@ final class TradeSignal
             LimitPrice::proposedFor($content->referencePrice, $settings->limitPriceTolerance),
             $settings,
             $createdAt,
+            $recorder,
         );
         if ($order === null) {
-            $this->decline(DeclineReason::OrderAmountTooSmall, $outcomeId, $createdAt);
+            $this->decline(DeclineReason::OrderAmountTooSmall, $outcomeId, $createdAt, $recorder);
         }
 
         return $order;
@@ -195,17 +205,21 @@ final class TradeSignal
 
     /**
      * Ends the trade signal with the signal outcome of its order's terminal status: an order refused by the operator
-     * declines it with the reason `RefusedByOperator`.
+     * declines it with the reason `RefusedByOperator` and records `TradeSignalDeclined`.
      *
      * @throws InvalidTradeSignalStateException when the trade signal already has a signal outcome, or when the status
      *                                          is not a terminal status with a signal outcome
      */
-    public function endAfterOrder(OrderStatus $orderStatus, SignalOutcomeId $outcomeId, DateTimeImmutable $endedAt): void
-    {
+    public function endAfterOrder(
+        OrderStatus $orderStatus,
+        SignalOutcomeId $outcomeId,
+        DateTimeImmutable $endedAt,
+        DomainEventRecorderInterface $recorder,
+    ): void {
         $this->contentAwaitingEvaluation();
 
         match ($orderStatus) {
-            OrderStatus::RefusedByOperator => $this->decline(DeclineReason::RefusedByOperator, $outcomeId, $endedAt),
+            OrderStatus::RefusedByOperator => $this->decline(DeclineReason::RefusedByOperator, $outcomeId, $endedAt, $recorder),
             default => throw new InvalidTradeSignalStateException(sprintf('An order that is %s gives its trade signal no signal outcome.', $orderStatus->value)),
         };
     }
@@ -277,30 +291,23 @@ final class TradeSignal
         return $this->content;
     }
 
-    private function rejectAtEvaluation(ContractViolations $violations, SignalOutcomeId $outcomeId, DateTimeImmutable $rejectedAt): void
-    {
+    private function rejectAtEvaluation(
+        ContractViolations $violations,
+        SignalOutcomeId $outcomeId,
+        DateTimeImmutable $rejectedAt,
+        DomainEventRecorderInterface $recorder,
+    ): void {
         $this->outcome = SignalOutcome::rejection($outcomeId, $violations, $rejectedAt);
-        $this->recordedEvents[] = new TradeSignalRejected($this->id, $this->source, $this->outcome, $violations);
+        $recorder->record(new TradeSignalRejected($this->id, $this->source, $this->outcome, $violations));
     }
 
-    private function decline(DeclineReason $reason, SignalOutcomeId $outcomeId, DateTimeImmutable $declinedAt): void
-    {
+    private function decline(
+        DeclineReason $reason,
+        SignalOutcomeId $outcomeId,
+        DateTimeImmutable $declinedAt,
+        DomainEventRecorderInterface $recorder,
+    ): void {
         $this->outcome = SignalOutcome::decline($outcomeId, $reason, $declinedAt);
-        $this->recordedEvents[] = new TradeSignalDeclined($this->id, $this->source, $this->outcome, $reason);
-    }
-
-    /**
-     * Each transition records one event, so a mutant that keeps just the first event is equivalent.
-     *
-     * @infection-ignore-all
-     *
-     * @return list<TradeSignalReceived|TradeSignalRejected|TradeSignalDeclined>
-     */
-    public function releaseEvents(): array
-    {
-        $events = $this->recordedEvents;
-        $this->recordedEvents = [];
-
-        return $events;
+        $recorder->record(new TradeSignalDeclined($this->id, $this->source, $this->outcome, $reason));
     }
 }

@@ -9,10 +9,10 @@ use TradeManeuver\Trading\Application\Inbox\InboxDelivery;
 use TradeManeuver\Trading\Application\Inbox\InboxEntryDto;
 use TradeManeuver\Trading\Application\IntegrationEvent\SignalOutcomeIntegrationEvent;
 use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
-use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\InboxInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
 use TradeManeuver\Trading\Application\Port\TradeSignalEvaluationQueueInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
@@ -39,7 +39,7 @@ final readonly class ReceiveTradeSignalCommandHandler
         private InboxInterface $inbox,
         private IntegrationEventPublisherInterface $integrationEventPublisher,
         private AuditTrailInterface $auditTrail,
-        private DomainEventBusInterface $domainEventBus,
+        private DomainEventRecorderInterface $recorder,
         private TradeSignalEvaluationQueueInterface $evaluationQueue,
     ) {}
 
@@ -60,7 +60,6 @@ final readonly class ReceiveTradeSignalCommandHandler
     {
         $tradeSignal = $this->tradeSignalOf($command);
         $this->tradeSignals->add($tradeSignal);
-        $this->domainEventBus->dispatch($command->auditContext(), ...$tradeSignal->releaseEvents());
         if ($tradeSignal->awaitsEvaluation()) {
             $this->evaluationQueue->enqueue($command->id);
         }
@@ -71,10 +70,10 @@ final readonly class ReceiveTradeSignalCommandHandler
         $content = (new TradeSignalContentTranslator)->translate($command->message->fields() ?? []);
         $violations = $content instanceof TradeSignalContent ? $this->authorizationViolations($content, $command->source) : $content;
         if ($violations !== null) {
-            return TradeSignal::reject($command->id, $command->source, $violations, $this->tradeSignals->nextOutcomeIdentity(), $command->receivedAt);
+            return TradeSignal::reject($command->id, $command->source, $violations, $this->tradeSignals->nextOutcomeIdentity(), $command->receivedAt, $this->recorder);
         }
 
-        return TradeSignal::receive($command->id, $command->source, $content, $command->receivedAt);
+        return TradeSignal::receive($command->id, $command->source, $content, $command->receivedAt, $this->recorder);
     }
 
     private function authorizationViolations(TradeSignalContent $content, AnalyticsApplicationId $source): ?ContractViolations

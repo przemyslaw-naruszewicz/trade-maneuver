@@ -7,8 +7,8 @@ namespace TradeManeuver\Trading\Application\Order\Command\RefuseOrder;
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
-use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
@@ -25,7 +25,7 @@ final readonly class RefuseOrderCommandHandler
 {
     public function __construct(
         private OrderRepositoryInterface $orders,
-        private DomainEventBusInterface $domainEventBus,
+        private DomainEventRecorderInterface $recorder,
         private SignalOutcomeRecordingQueueInterface $signalOutcomeRecordingQueue,
         private ClockInterface $clock,
     ) {}
@@ -39,9 +39,8 @@ final readonly class RefuseOrderCommandHandler
         $orderId = self::orderIdOf($command->orderId);
         try {
             $order = $this->orders->get($orderId);
-            $order->refuse($this->clock->now());
+            $order->refuse($this->clock->now(), $this->recorder);
             $this->orders->save($order);
-            $this->domainEventBus->dispatch($command->auditContext(), ...$order->releaseEvents());
             $this->signalOutcomeRecordingQueue->enqueue($orderId);
         } catch (OrderNotAwaitingApprovalException|OrderChangedConcurrentlyException $decidedFirst) {
             throw OrderAlreadyDecidedException::forOrder($orderId, $decidedFirst);
