@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use Throwable;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
@@ -93,6 +94,7 @@ final class OrderOverviewReadModelTest extends TestCase
             new AnalyticsApplicationId('demo-analytics'),
             TradeSignalBuilder::content(validUntil: $validUntil),
             new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
+            new TestDomainEventRecorder,
         );
         $this->app->make(TradeSignalRepositoryInterface::class)->add($tradeSignal);
         $order = $tradeSignal->createOrder(
@@ -101,6 +103,7 @@ final class OrderOverviewReadModelTest extends TestCase
             OrderBuilder::settings(),
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
+            new TestDomainEventRecorder,
         );
         $this->assertInstanceOf(Order::class, $order);
         $this->app->make(OrderRepositoryInterface::class)->add($order);

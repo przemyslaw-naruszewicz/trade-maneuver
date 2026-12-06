@@ -100,6 +100,7 @@ src/{BoundedContext}/
 │           ├── {Process}Orchestrator.php
 │           └── {Process}StoreInterface.php
 ├── Domain/
+│   ├── DomainEventRecorderInterface.php
 │   └── {Aggregate}/
 │       ├── {Aggregate}.php
 │       ├── Dto/
@@ -137,6 +138,7 @@ src/{BoundedContext}/
 │   ├── Messaging/
 │   │   ├── LaravelCommandBus.php
 │   │   ├── CommandTransactionMiddleware.php
+│   │   ├── InMemoryDomainEventRecorder.php
 │   │   ├── LaravelDomainEventBus.php
 │   │   ├── Inbox/
 │   │   ├── Outbox/
@@ -207,7 +209,7 @@ Two PHPat rules keep the reactions to [domain events](#domain-events) in their h
 - In Trading's `Application`, only domain event handlers and the handlers of `SetAsideTradeSignalMessageCommand` and `ReceiveTradeSignalCommand` depend on `AuditTrailInterface` and `IntegrationEventPublisherInterface`. These two handlers audit the inbox facts that no aggregate records as a domain event: a message set aside, a duplicate delivery, and a conflicting duplicate.
 - Domain event handlers depend on no repository interface, no queue port (`Application/Port/*QueueInterface`), and no `BrokerGatewayInterface`.
 
-A third PHPat rule keeps [transactions](#aggregate-and-transaction-boundaries) in the command bus: only `CommandTransactionMiddleware`, its adapter `LaravelTransactionManager`, and `TradingServiceProvider` depend on `TransactionManagerInterface`.
+A third PHPat rule keeps [transactions](#aggregate-and-transaction-boundaries) in the command bus: only `CommandTransactionMiddleware`, its adapter `LaravelTransactionManager`, and `TradingServiceProvider` depend on `TransactionManagerInterface`. A fourth keeps the dispatch of [domain events](#domain-events) there as well: only `CommandTransactionMiddleware`, its adapter `LaravelDomainEventBus`, and `TradingServiceProvider` depend on `DomainEventBusInterface`.
 
 PHPStan, through the `spaze/phpstan-disallowed-calls` extension, enforces four rules that Deptrac and PHPat cannot:
 
@@ -304,8 +306,9 @@ Separate internal business facts from public integration contracts, so the domai
 ### Domain events
 
 - Define immutable, typed events in `Domain/{Aggregate}/Event`, with names describing completed business facts and payloads that may contain domain value objects. Keep them independent of Laravel and transport mechanisms.
-- Record events during aggregate behavior. Where local reactions are needed, dispatch them synchronously within the command's transaction through `DomainEventBusInterface`, implemented by an infrastructure adapter. A use case saves the aggregate and then dispatches the events the aggregate released.
-- Local handlers live in `Application/{Aggregate}/DomainEventHandler/{Event}{Reaction}Handler.php`, one event per handler, and the bounded context's service provider registers them in the order the bus calls them. Each dispatch carries an `AuditContext` with the audit actor and the audit values that the use case holds but the events do not, such as message metadata or an operator's note. The events keep only domain facts. [ADR-0007](ADR/adr-0007-domain-event-bus-with-its-own-laravel-dispatcher.md) records why the bus has a Laravel dispatcher of its own and what the context may hold.
+- Aggregate behavior records each event when the change happens, through `DomainEventRecorderInterface`, a port at the root of the context's `Domain`. Each operation or named constructor that records an event takes the recorder as its last argument, and aggregates keep no event buffer. Rebuilding an aggregate from stored state records nothing.
+- The command bus's middleware dispatches the events a command recorded synchronously, within the command's transaction, through `DomainEventBusInterface`, implemented by an infrastructure adapter, with the command's `AuditContext` ([ADR-0008](ADR/adr-0008-command-bus-with-transaction-and-domain-event-middleware.md)). The recorder's adapter keeps one frame of events per command and refuses an event recorded while no command runs.
+- Local handlers live in `Application/{Aggregate}/DomainEventHandler/{Event}{Reaction}Handler.php`, one event per handler, and the bounded context's service provider registers them in the order the bus calls them. Each dispatch carries an `AuditContext` with the audit actor and the audit values that the command carries but the events do not, such as message metadata or an operator's note. The events keep only domain facts. [ADR-0007](ADR/adr-0007-domain-event-bus-with-its-own-laravel-dispatcher.md) records why the bus has a Laravel dispatcher of its own and what the context may hold.
 - Local application handlers may translate events into integration contracts, write transactional audit records, and log. They must not load or modify aggregates, queue jobs, perform remote calls, or use queued listeners. Workflow steps, such as queuing the next step of a process, stay explicit calls in the use case. A handler failure before commit rolls back the local transaction.
 - Domain events are internal, in-process contracts. Dispatching them does not itself provide durable delivery or prove that the enclosing transaction committed.
 
@@ -347,7 +350,7 @@ Choose locking for each invariant based on how often operations conflict, the co
 - Every write affecting an invariant must update the root version or lock the root, including child-only updates and inserts. Save root and child changes in one transaction. A failed version check must roll back child changes and outbox records too.
 - Enforce uniqueness and integrity constraints in the database. Application checks followed by unprotected writes and process-local locks cannot protect concurrent workers or service instances.
 - For competing inserts or limits across rows, choose a unique/exclusion constraint, a lock on a stable owning aggregate row, an atomic conditional update, or serializable isolation with whole-transaction retries. Row locks and isolation alone do not automatically protect conditions over sets of rows or rows that do not yet exist. Document the choice for each invariant; see PostgreSQL's [isolation](https://www.postgresql.org/docs/18/transaction-iso.html) and [locking](https://www.postgresql.org/docs/18/explicit-locking.html) documentation.
-- Handle deadlocks, lock timeouts, and version conflicts explicitly. Limit retries and keep every attempt idempotent. Laravel can retry supported database concurrency errors, but application version conflicts need explicit handling. Reload aggregates and recreate event buffers on every attempt; never reuse mutated objects or make remote calls inside a retried callback. See [transaction retries](https://laravel.com/framework/docs/13.x/database#handling-deadlocks).
+- Handle deadlocks, lock timeouts, and version conflicts explicitly. Limit retries and keep every attempt idempotent. Laravel can retry supported database concurrency errors, but application version conflicts need explicit handling. A retry reruns the whole command in the command bus's middleware, so every attempt loads or creates a fresh aggregate and starts an empty frame of recorded events; never reuse mutated objects or make remote calls inside a retried callback. See [transaction retries](https://laravel.com/framework/docs/13.x/database#handling-deadlocks).
 
 ### Required consistency verification
 

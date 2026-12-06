@@ -11,6 +11,7 @@ use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionProperty;
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
@@ -91,13 +92,12 @@ final class OrderStateTest extends TestCase
         $this->assertTrue((new ReflectionClass($type))->isReadOnly(), $type.' must be a readonly class.');
     }
 
-    public function test_rebuilding_keeps_the_stored_state_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state(): void
     {
         $created = OrderBuilder::awaitingApproval();
 
         $rebuilt = Order::fromStoredState($created->id(), $created->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertSame(OrderBuilder::ID, $rebuilt->id()->toString());
         $this->assertEquals($created->state(), $rebuilt->state());
     }
@@ -107,7 +107,7 @@ final class OrderStateTest extends TestCase
         $order = OrderBuilder::awaitingApproval();
         $before = $order->state();
 
-        $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable('2026-11-09T11:00:00Z'));
+        $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable('2026-11-09T11:00:00Z'), new TestDomainEventRecorder);
 
         $this->assertSame(OrderStatus::AwaitingApproval, $before->status);
         $this->assertSame('10.20', $before->limitPrice->amount());
@@ -118,11 +118,10 @@ final class OrderStateTest extends TestCase
     public function test_rebuilding_keeps_the_status_and_the_end_time_of_a_refused_order(): void
     {
         $refused = OrderBuilder::awaitingApproval();
-        $refused->refuse(new DateTimeImmutable('2026-11-09T11:00:00.250000Z'));
+        $refused->refuse(new DateTimeImmutable('2026-11-09T11:00:00.250000Z'), new TestDomainEventRecorder);
 
         $rebuilt = Order::fromStoredState($refused->id(), $refused->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertSame(OrderStatus::RefusedByOperator, $rebuilt->state()->status);
         $this->assertSame('2026-11-09T11:00:00.250000Z', $rebuilt->state()->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
         $this->assertEquals($refused->state(), $rebuilt->state());
@@ -139,14 +138,25 @@ final class OrderStateTest extends TestCase
     }
 
     #[DataProvider('storedStatesTheOrderProduces')]
-    public function test_a_stored_state_the_order_produces_rebuilds_without_domain_events(OrderStatus $status, ?string $endedAt): void
+    public function test_a_stored_state_the_order_produces_rebuilds(OrderStatus $status, ?string $endedAt): void
     {
         $state = self::storedState($status, $endedAt);
 
         $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), $state);
 
         $this->assertEquals($state, $rebuilt->state());
-        $this->assertSame([], $rebuilt->releaseEvents());
+    }
+
+    public function test_an_order_rebuilt_from_stored_state_records_only_the_events_of_its_later_operations(): void
+    {
+        $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedState(OrderStatus::AwaitingApproval, null));
+        $recorder = new TestDomainEventRecorder;
+
+        $rebuilt->refuse(new DateTimeImmutable('2026-11-09T11:00:00Z'), $recorder);
+
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(OrderRefused::class, $events[0]);
     }
 
     /**

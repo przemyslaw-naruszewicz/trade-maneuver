@@ -11,11 +11,13 @@ use PHPat\Test\Builder\Rule;
 use PHPat\Test\PHPat;
 use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\ReceiveTradeSignal\ReceiveTradeSignalCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommandHandler;
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
+use TradeManeuver\Trading\Infrastructure\Messaging\LaravelDomainEventBus;
 use TradeManeuver\Trading\Infrastructure\Persistence\LaravelTransactionManager;
 
 /**
@@ -179,6 +181,24 @@ final class ArchitectureRules
             )
             ->shouldNotDependOn()
             ->classes(Selector::classname(TransactionManagerInterface::class));
+    }
+
+    /**
+     * The command bus's middleware dispatches the domain events that a command recorded (ADR-0008), so no other class
+     * uses the domain event bus; its adapter and the service provider that binds it are the exceptions.
+     */
+    #[TestRule]
+    public function tradingDomainEventBusUsers(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('TradeManeuver'))
+            ->excluding(
+                Selector::classname(CommandTransactionMiddleware::class),
+                Selector::classname(LaravelDomainEventBus::class),
+                $this->serviceProvider(self::TRADING),
+            )
+            ->shouldNotDependOn()
+            ->classes(Selector::classname(DomainEventBusInterface::class));
     }
 
     /**

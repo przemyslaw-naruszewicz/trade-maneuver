@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Domain\Order;
 
 use DateTimeImmutable;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Dto\OrderStateDto;
@@ -31,9 +32,6 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
  */
 final class Order
 {
-    /** @var list<OrderCreated|OrderApproved|OrderRefused> */
-    private array $recordedEvents = [];
-
     private function __construct(
         private readonly OrderId $id,
         private readonly TradeSignalId $tradeSignalId,
@@ -52,7 +50,8 @@ final class Order
 
     /**
      * Creates a buy order that awaits the operator's approval, with no execution progress yet. Its order quantity is
-     * the largest whole number of units that the order amount of the settings buys at the limit price.
+     * the largest whole number of units that the order amount of the settings buys at the limit price. It records
+     * `OrderCreated`, or nothing when there is no order.
      *
      * @return self|null the order, or null when the order amount buys no unit at the limit price
      *
@@ -66,6 +65,7 @@ final class Order
         LimitPrice $limitPrice,
         OrderSettings $settings,
         DateTimeImmutable $createdAt,
+        DomainEventRecorderInterface $recorder,
     ): ?self {
         $units = $limitPrice->unitsAffordableWith($settings->orderAmount);
         if ($units === 0) {
@@ -87,7 +87,7 @@ final class Order
             null,
             1,
         );
-        $order->recordedEvents[] = new OrderCreated(
+        $recorder->record(new OrderCreated(
             $id,
             $tradeSignalId,
             $investmentConfigurationId,
@@ -98,7 +98,7 @@ final class Order
             $quantity,
             $settings,
             $createdAt,
-        );
+        ));
 
         return $order;
     }
@@ -183,15 +183,19 @@ final class Order
      * Approves an order awaiting approval, optionally at a new limit price chosen by the operator. A new limit price
      * recalculates the quantity from the order amount of the snapshot; one at which the order amount buys no unit is
      * refused, and the order stays awaiting approval. Once signal validity has ended, the order can no longer be
-     * approved; its lapse is a separate transition.
+     * approved; its lapse is a separate transition. The approval records `OrderApproved`.
      *
      * @throws OrderNotAwaitingApprovalException
      * @throws SignalValidityEndedException
      * @throws InvalidOrderValueException when the new limit price is in another currency
      * @throws ApprovalLeavesZeroQuantityException
      */
-    public function approve(?LimitPrice $newLimitPrice, DateTimeImmutable $validUntil, DateTimeImmutable $approvedAt): void
-    {
+    public function approve(
+        ?LimitPrice $newLimitPrice,
+        DateTimeImmutable $validUntil,
+        DateTimeImmutable $approvedAt,
+        DomainEventRecorderInterface $recorder,
+    ): void {
         $this->ensureAwaitingApproval();
         if ($approvedAt >= $validUntil) {
             throw new SignalValidityEndedException(sprintf(
@@ -207,7 +211,7 @@ final class Order
             $this->limitPrice = $newLimitPrice;
         }
         $this->status = OrderStatus::Approved;
-        $this->recordedEvents[] = new OrderApproved(
+        $recorder->record(new OrderApproved(
             $this->id,
             $this->tradeSignalId,
             $previousLimitPrice,
@@ -215,35 +219,20 @@ final class Order
             $previousQuantity,
             $this->quantity,
             $approvedAt,
-        );
+        ));
     }
 
     /**
-     * Refuses an order awaiting approval, which ends it.
+     * Refuses an order awaiting approval, which ends it, and records `OrderRefused`.
      *
      * @throws OrderNotAwaitingApprovalException
      */
-    public function refuse(DateTimeImmutable $refusedAt): void
+    public function refuse(DateTimeImmutable $refusedAt, DomainEventRecorderInterface $recorder): void
     {
         $this->ensureAwaitingApproval();
         $this->status = OrderStatus::RefusedByOperator;
         $this->endedAt = $refusedAt;
-        $this->recordedEvents[] = new OrderRefused($this->id, $this->tradeSignalId, $this->limitPrice, $this->quantity, $refusedAt);
-    }
-
-    /**
-     * Each transition records one event, so a mutant that keeps just the first event is equivalent.
-     *
-     * @infection-ignore-all
-     *
-     * @return list<OrderCreated|OrderApproved|OrderRefused>
-     */
-    public function releaseEvents(): array
-    {
-        $events = $this->recordedEvents;
-        $this->recordedEvents = [];
-
-        return $events;
+        $recorder->record(new OrderRefused($this->id, $this->tradeSignalId, $this->limitPrice, $this->quantity, $refusedAt));
     }
 
     /**

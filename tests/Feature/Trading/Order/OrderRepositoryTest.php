@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
@@ -45,7 +46,6 @@ final class OrderRepositoryTest extends TestCase
 
         $this->assertSame(OrderBuilder::ID, $reloaded->id()->toString());
         $this->assertEquals($order->state(), $reloaded->state());
-        $this->assertSame([], $reloaded->releaseEvents());
         $row = DB::table('trading_orders')->sole();
         $this->assertSame(TradeSignalBuilder::ID, $row->trade_signal_id);
         $this->assertSame(InvestmentConfigurationBuilder::ID, $row->investment_configuration_id);
@@ -144,6 +144,7 @@ final class OrderRepositoryTest extends TestCase
             OrderBuilder::settings($orderAmount, $limitPriceTolerance),
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
+            new TestDomainEventRecorder,
         );
         $this->assertNotNull($order);
 

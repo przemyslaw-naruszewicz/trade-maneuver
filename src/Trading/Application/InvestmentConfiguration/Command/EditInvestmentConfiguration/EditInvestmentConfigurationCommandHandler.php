@@ -7,7 +7,7 @@ namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Command\Edit
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Exception\InvalidInvestmentConfigurationEditException;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
-use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidAnalyticsApplicationIdException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidLimitPriceToleranceException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvalidOrderAmountException;
@@ -32,7 +32,7 @@ final readonly class EditInvestmentConfigurationCommandHandler
     public function __construct(
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
         private AnalyticsApplicationRegistryInterface $analyticsApplicationRegistry,
-        private DomainEventBusInterface $domainEventBus,
+        private DomainEventRecorderInterface $recorder,
         private ClockInterface $clock,
     ) {}
 
@@ -46,15 +46,13 @@ final readonly class EditInvestmentConfigurationCommandHandler
     public function handle(EditInvestmentConfigurationCommand $command): void
     {
         $id = new InvestmentConfigurationId($command->investmentConfigurationId);
-        $context = $command->auditContext();
         $authorized = $this->authorizedAnalyticsApplications($command->authorizedAnalyticsApplications);
         $registry = $this->analyticsApplicationRegistry->known();
 
         $investmentConfiguration = $this->investmentConfigurations->getAtVersion($id, $command->version);
         [$orderAmount, $tolerance] = $this->orderSettingsOf($command, $investmentConfiguration);
-        $investmentConfiguration->edit($orderAmount, $tolerance, $authorized, $registry, $this->clock->now());
+        $investmentConfiguration->edit($orderAmount, $tolerance, $authorized, $registry, $this->clock->now(), $this->recorder);
         $this->investmentConfigurations->save($investmentConfiguration);
-        $this->domainEventBus->dispatch($context, ...$investmentConfiguration->releaseEvents());
     }
 
     /**

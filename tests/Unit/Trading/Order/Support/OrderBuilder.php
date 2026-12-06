@@ -6,7 +6,9 @@ namespace Tests\Unit\Trading\Order\Support;
 
 use DateTimeImmutable;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAccount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
@@ -39,9 +41,10 @@ final class OrderBuilder
 
     /**
      * The order of a trade signal with the reference price 10.00 EUR, under the settings 1000.00 EUR and 2 %: the
-     * limit price 10.20 EUR and the quantity 98.
+     * limit price 10.20 EUR and the quantity 98. The creation records OrderCreated into the recorder given, or into a
+     * recorder of its own.
      */
-    public static function awaitingApproval(string $id = self::ID): Order
+    public static function awaitingApproval(string $id = self::ID, DomainEventRecorderInterface $recorder = new TestDomainEventRecorder): Order
     {
         $order = TradeSignalBuilder::received(referencePrice: '10.00')->createOrder(
             new OrderId($id),
@@ -49,6 +52,7 @@ final class OrderBuilder
             self::settings(),
             new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
             new DateTimeImmutable(self::CREATED_AT),
+            $recorder,
         );
         assert($order instanceof Order);
 

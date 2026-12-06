@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Trading\InvestmentConfiguration;
 
+use DateTimeImmutable;
 use Error;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionProperty;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Dto\InvestmentConfigurationStateDto;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\OrderAmountCurrencyMismatchException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\UnknownAnalyticsApplicationException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
@@ -21,6 +24,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAc
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
+use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\KnownAnalyticsApplications;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceTolerance;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 
@@ -38,10 +42,11 @@ final class InvestmentConfigurationTest extends TestCase
 
     public function test_creation_records_one_investment_configuration_created_event_with_the_created_values(): void
     {
-        $investmentConfiguration = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $recorder = new TestDomainEventRecorder;
 
-        $events = $investmentConfiguration->releaseEvents();
+        InvestmentConfigurationBuilder::anInvestmentConfiguration()->create($recorder);
 
+        $events = $recorder->events();
         $this->assertCount(1, $events);
         $event = $events[0];
         $this->assertInstanceOf(InvestmentConfigurationCreated::class, $event);
@@ -52,7 +57,6 @@ final class InvestmentConfigurationTest extends TestCase
         $this->assertSame('200.00', $event->orderAmount->amount());
         $this->assertSame('1.50', $event->limitPriceTolerance->toString());
         $this->assertSame(['demo-analytics'], $event->authorizedAnalyticsApplications->identifiers());
-        $this->assertSame([], $investmentConfiguration->releaseEvents());
     }
 
     public function test_creation_refuses_an_analytics_application_unknown_to_the_registry(): void
@@ -91,15 +95,34 @@ final class InvestmentConfigurationTest extends TestCase
         $this->assertFalse($investmentConfiguration->authorizes(new AnalyticsApplicationId('demo-research')));
     }
 
-    public function test_rebuilding_keeps_the_stored_state_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state(): void
     {
         $created = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
 
         $rebuilt = InvestmentConfiguration::fromStoredState($created->id(), $created->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertSame(InvestmentConfigurationBuilder::ID, $rebuilt->id()->toString());
         $this->assertEquals($created->state(), $rebuilt->state());
+    }
+
+    public function test_an_investment_configuration_rebuilt_from_stored_state_records_only_the_events_of_its_later_operations(): void
+    {
+        $created = InvestmentConfigurationBuilder::anInvestmentConfiguration()->create();
+        $rebuilt = InvestmentConfiguration::fromStoredState($created->id(), $created->state());
+        $recorder = new TestDomainEventRecorder;
+
+        $rebuilt->edit(
+            OrderAmount::of('250.00', 'EUR'),
+            LimitPriceTolerance::fromPercentage('1.50'),
+            AuthorizedAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
+            KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics')),
+            new DateTimeImmutable('2026-11-09T11:00:00Z'),
+            $recorder,
+        );
+
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(InvestmentConfigurationEdited::class, $events[0]);
     }
 
     public function test_rebuilding_rejects_stored_state_with_an_order_amount_in_another_currency(): void

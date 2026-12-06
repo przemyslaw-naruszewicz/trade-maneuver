@@ -19,8 +19,10 @@ use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\C
 use TradeManeuver\Trading\Application\Operator\Command\ConfirmOperatorTotpCode\ConfirmOperatorTotpCodeCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
+use TradeManeuver\Trading\Infrastructure\Messaging\InMemoryDomainEventRecorder;
 use TradeManeuver\Trading\Infrastructure\Messaging\LaravelCommandBus;
 
 /**
@@ -39,7 +41,11 @@ final class LaravelCommandBusTest extends TestCase
         $this->bus = new LaravelCommandBus(
             $this->app,
             [RecordTestAuditCommand::class => RecordTestAuditCommandHandler::class],
-            new CommandTransactionMiddleware($this->app->make(TransactionManagerInterface::class)),
+            new CommandTransactionMiddleware(
+                $this->app->make(TransactionManagerInterface::class),
+                new InMemoryDomainEventRecorder,
+                $this->app->make(DomainEventBusInterface::class),
+            ),
         );
         $this->app->instance(CommandBusInterface::class, $this->bus);
     }

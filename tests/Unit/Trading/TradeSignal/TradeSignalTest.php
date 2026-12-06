@@ -8,14 +8,17 @@ use Brick\Money\Currency;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
+use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
+use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalValueException;
@@ -31,12 +34,36 @@ final class TradeSignalTest extends TestCase
 {
     private const string EVALUATED_AT = '2026-11-09T10:00:00.500000Z';
 
+    /** The recorder of the operation under test; a trade signal from the builder records into a recorder of its own. */
+    private TestDomainEventRecorder $recorder;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->recorder = new TestDomainEventRecorder;
+    }
+
+    public function test_a_reception_records_one_trade_signal_received_event_with_the_received_values(): void
+    {
+        $tradeSignal = TradeSignalBuilder::received(recorder: $this->recorder);
+
+        $events = $this->recorder->events();
+        $this->assertCount(1, $events);
+        $event = $events[0];
+        $this->assertInstanceOf(TradeSignalReceived::class, $event);
+        $this->assertSame(TradeSignalBuilder::ID, $event->id->toString());
+        $this->assertSame('demo-analytics', $event->source->toString());
+        $this->assertEquals(TradeSignalBuilder::content(), $event->content);
+        $this->assertSame(TradeSignalBuilder::RECEIVED_AT, $event->receivedAt->format('Y-m-d\TH:i:s.u\Z'));
+        $this->assertTrue($tradeSignal->awaitsEvaluation());
+    }
+
     public function test_a_rejection_ends_the_trade_signal_with_a_signal_rejected_outcome_listing_the_violations(): void
     {
-        $tradeSignal = TradeSignalBuilder::rejected();
+        $tradeSignal = TradeSignalBuilder::rejected($this->recorder);
 
-        $events = $tradeSignal->releaseEvents();
-
+        $events = $this->recorder->events();
         $this->assertCount(1, $events);
         $event = $events[0];
         $this->assertInstanceOf(TradeSignalRejected::class, $event);
@@ -49,7 +76,6 @@ final class TradeSignalTest extends TestCase
         $this->assertSame(TradeSignalBuilder::RECEIVED_AT, $event->outcome->occurredAt->format('Y-m-d\TH:i:s.u\Z'));
         $this->assertSame($event->outcome, $tradeSignal->outcome());
         $this->assertFalse($tradeSignal->awaitsEvaluation());
-        $this->assertSame([], $tradeSignal->releaseEvents());
     }
 
     public function test_a_rejection_needs_at_least_one_violation(): void
@@ -76,25 +102,23 @@ final class TradeSignalTest extends TestCase
         $this->assertNull($tradeSignal->outcome());
     }
 
-    public function test_rebuilding_keeps_the_stored_state_of_a_received_trade_signal_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_state_of_a_received_trade_signal(): void
     {
         $received = TradeSignalBuilder::received();
 
         $rebuilt = TradeSignal::fromStoredState($received->id(), $received->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertSame(TradeSignalBuilder::ID, $rebuilt->id()->toString());
         $this->assertEquals($received->state(), $rebuilt->state());
         $this->assertTrue($rebuilt->awaitsEvaluation());
     }
 
-    public function test_rebuilding_keeps_the_stored_outcome_of_a_rejected_trade_signal_and_records_no_domain_events(): void
+    public function test_rebuilding_keeps_the_stored_outcome_of_a_rejected_trade_signal(): void
     {
         $rejected = TradeSignalBuilder::rejected();
 
         $rebuilt = TradeSignal::fromStoredState($rejected->id(), $rejected->state());
 
-        $this->assertSame([], $rebuilt->releaseEvents());
         $this->assertEquals($rejected->state(), $rebuilt->state());
         $this->assertEquals($rejected->outcome(), $rebuilt->outcome());
     }
@@ -122,14 +146,24 @@ final class TradeSignalTest extends TestCase
     }
 
     #[DataProvider('storedStatesTheTradeSignalProduces')]
-    public function test_a_stored_state_the_trade_signal_produces_rebuilds_without_domain_events(bool $withContent, ?SignalOutcomeType $outcome): void
+    public function test_a_stored_state_the_trade_signal_produces_rebuilds(bool $withContent, ?SignalOutcomeType $outcome): void
     {
         $state = self::storedState($withContent, $outcome);
 
         $rebuilt = TradeSignal::fromStoredState(new TradeSignalId(TradeSignalBuilder::ID), $state);
 
         $this->assertEquals($state, $rebuilt->state());
-        $this->assertSame([], $rebuilt->releaseEvents());
+    }
+
+    public function test_a_trade_signal_rebuilt_from_stored_state_records_only_the_events_of_its_later_operations(): void
+    {
+        $rebuilt = TradeSignal::fromStoredState(new TradeSignalId(TradeSignalBuilder::ID), self::storedState(true, null));
+
+        $rebuilt->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
+
+        $events = $this->recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(TradeSignalDeclined::class, $events[0]);
     }
 
     public function test_a_stored_trade_signal_without_content_and_with_a_signal_decline_is_refused(): void
@@ -143,9 +177,8 @@ final class TradeSignalTest extends TestCase
     public function test_a_short_trade_signal_is_declined_with_the_reason_unsupported_direction(): void
     {
         $tradeSignal = TradeSignalBuilder::received(Direction::Short);
-        $tradeSignal->releaseEvents();
 
-        $tradeSignal->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $tradeSignal->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
 
         $this->assertDeclinedWith(DeclineReason::UnsupportedDirection, $tradeSignal);
     }
@@ -164,23 +197,21 @@ final class TradeSignalTest extends TestCase
     public function test_a_trade_signal_whose_validity_has_ended_is_declined_with_the_reason_signal_expired(Direction $direction, string $validUntil): void
     {
         $tradeSignal = TradeSignalBuilder::received($direction, $validUntil);
-        $tradeSignal->releaseEvents();
 
-        $tradeSignal->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $tradeSignal->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
 
         $this->assertDeclinedWith(DeclineReason::SignalExpired, $tradeSignal);
     }
 
-    public function test_a_long_trade_signal_before_its_validity_ends_passes_and_awaits_the_next_checks(): void
+    public function test_a_long_trade_signal_before_its_validity_ends_passes_awaits_the_next_checks_and_records_nothing(): void
     {
         $tradeSignal = TradeSignalBuilder::received(Direction::Long, '2026-11-09T10:00:00.500001Z');
-        $tradeSignal->releaseEvents();
 
-        $tradeSignal->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $tradeSignal->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
 
         $this->assertNull($tradeSignal->outcome());
         $this->assertTrue($tradeSignal->awaitsEvaluation());
-        $this->assertSame([], $tradeSignal->releaseEvents());
+        $this->assertSame([], $this->recorder->events());
     }
 
     /**
@@ -189,7 +220,7 @@ final class TradeSignalTest extends TestCase
     public static function decidedTradeSignals(): iterable
     {
         $declined = TradeSignalBuilder::received(Direction::Short);
-        $declined->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $declined->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), new TestDomainEventRecorder);
 
         yield 'declined' => [$declined];
         yield 'rejected' => [TradeSignalBuilder::rejected()];
@@ -199,16 +230,15 @@ final class TradeSignalTest extends TestCase
     public function test_a_trade_signal_with_a_signal_outcome_cannot_be_evaluated_again(TradeSignal $decided): void
     {
         $outcome = $decided->outcome();
-        $decided->releaseEvents();
 
         try {
-            $decided->evaluateValidityAndDirection(new SignalOutcomeId('019a5a6e-0000-7000-8000-0000000000b2'), new DateTimeImmutable(self::EVALUATED_AT));
+            $decided->evaluateValidityAndDirection(new SignalOutcomeId('019a5a6e-0000-7000-8000-0000000000b2'), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
             $this->fail('Evaluating a trade signal with a signal outcome was expected to be refused.');
         } catch (InvalidTradeSignalStateException $exception) {
             $this->assertSame('Only a trade signal that awaits evaluation can be evaluated.', $exception->getMessage());
         }
         $this->assertSame($outcome, $decided->outcome());
-        $this->assertSame([], $decided->releaseEvents());
+        $this->assertSame([], $this->recorder->events());
     }
 
     /**
@@ -226,9 +256,8 @@ final class TradeSignalTest extends TestCase
     public function test_the_instrument_checks_decline_with_their_reason_code(?InstrumentListing $listing, string $referencePriceCurrency, DeclineReason $reason, string $reasonCode): void
     {
         $tradeSignal = TradeSignalBuilder::received(referencePriceCurrency: $referencePriceCurrency);
-        $tradeSignal->releaseEvents();
 
-        $tradeSignal->checkInstrument($listing, InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $tradeSignal->checkInstrument($listing, InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
 
         $this->assertSame($reasonCode, $tradeSignal->outcome()?->reason?->value);
         $this->assertDeclinedWith($reason, $tradeSignal);
@@ -237,10 +266,9 @@ final class TradeSignalTest extends TestCase
     public function test_a_reference_price_in_another_currency_than_the_quote_currency_ends_with_signal_rejected(): void
     {
         $tradeSignal = TradeSignalBuilder::received(referencePriceCurrency: 'EUR');
-        $tradeSignal->releaseEvents();
 
         // The quote currency USD also differs from the investment configuration's, which is checked only afterwards.
-        $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('USD')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('USD')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
 
         $outcome = $tradeSignal->outcome();
         $this->assertNotNull($outcome);
@@ -251,7 +279,7 @@ final class TradeSignalTest extends TestCase
         $expected = ContractViolations::of(new ContractViolation('referencePrice.currency', "The reference price currency must be the instrument's quote currency USD."));
         $this->assertEquals($expected, $outcome->violations);
         $this->assertFalse($tradeSignal->awaitsEvaluation());
-        $events = $tradeSignal->releaseEvents();
+        $events = $this->recorder->events();
         $this->assertCount(1, $events);
         $this->assertInstanceOf(TradeSignalRejected::class, $events[0]);
         $this->assertSame(TradeSignalBuilder::ID, $events[0]->id->toString());
@@ -260,32 +288,30 @@ final class TradeSignalTest extends TestCase
         $this->assertEquals($expected, $events[0]->violations);
     }
 
-    public function test_an_available_instrument_quoted_in_the_investment_configuration_currency_passes_and_awaits_order_creation(): void
+    public function test_an_available_instrument_quoted_in_the_investment_configuration_currency_passes_awaits_order_creation_and_records_nothing(): void
     {
         $tradeSignal = TradeSignalBuilder::received();
-        $tradeSignal->releaseEvents();
 
-        $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('EUR')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT));
+        $tradeSignal->checkInstrument(InstrumentListing::available(Currency::of('EUR')), InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
 
         $this->assertNull($tradeSignal->outcome());
         $this->assertTrue($tradeSignal->awaitsEvaluation());
-        $this->assertSame([], $tradeSignal->releaseEvents());
+        $this->assertSame([], $this->recorder->events());
     }
 
     #[DataProvider('decidedTradeSignals')]
     public function test_the_instrument_of_a_trade_signal_with_a_signal_outcome_cannot_be_checked(TradeSignal $decided): void
     {
         $outcome = $decided->outcome();
-        $decided->releaseEvents();
 
         try {
-            $decided->checkInstrument(null, InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId('019a5a6e-0000-7000-8000-0000000000b2'), new DateTimeImmutable(self::EVALUATED_AT));
+            $decided->checkInstrument(null, InvestmentConfigurationCurrency::fromCode('EUR'), new SignalOutcomeId('019a5a6e-0000-7000-8000-0000000000b2'), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
             $this->fail('Checking the instrument of a trade signal with a signal outcome was expected to be refused.');
         } catch (InvalidTradeSignalStateException $exception) {
             $this->assertSame('Only a trade signal that awaits evaluation can be evaluated.', $exception->getMessage());
         }
         $this->assertSame($outcome, $decided->outcome());
-        $this->assertSame([], $decided->releaseEvents());
+        $this->assertSame([], $this->recorder->events());
     }
 
     public function test_a_valid_trade_signal_names_its_instrument_and_investment_configuration(): void
@@ -315,7 +341,7 @@ final class TradeSignalTest extends TestCase
         $this->assertSame(self::EVALUATED_AT, $outcome->occurredAt->format('Y-m-d\TH:i:s.u\Z'));
         $this->assertFalse($tradeSignal->awaitsEvaluation());
 
-        $events = $tradeSignal->releaseEvents();
+        $events = $this->recorder->events();
         $this->assertCount(1, $events);
         $event = $events[0];
         $this->assertInstanceOf(TradeSignalDeclined::class, $event);
@@ -324,7 +350,6 @@ final class TradeSignalTest extends TestCase
         $this->assertSame($outcome, $event->outcome);
         $this->assertSame($reason, $event->reason);
         $this->assertNull($outcome->violations);
-        $this->assertSame([], $tradeSignal->releaseEvents());
     }
 
     private static function storedState(bool $withContent, ?SignalOutcomeType $outcome): TradeSignalStateDto

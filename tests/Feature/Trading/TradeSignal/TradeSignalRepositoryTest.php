@@ -8,6 +8,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
@@ -42,7 +43,6 @@ final class TradeSignalRepositoryTest extends TestCase
         $reloaded = $repository->get($received->id());
 
         $this->assertEquals($received->state(), $reloaded->state());
-        $this->assertSame([], $reloaded->releaseEvents());
         $this->assertTrue($reloaded->awaitsEvaluation());
         $row = DB::table('trading_trade_signals')->sole();
         $this->assertSame('0.85', $row->confidence);
@@ -70,6 +70,7 @@ final class TradeSignalRepositoryTest extends TestCase
                 UtcTimestamp::fromString('2026-11-10T16:00:00Z'),
             ),
             new \DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
+            new TestDomainEventRecorder,
         );
 
         $repository->add($received);
@@ -92,7 +93,6 @@ final class TradeSignalRepositoryTest extends TestCase
 
         $this->assertEquals($rejected->state(), $reloaded->state());
         $this->assertEquals($rejected->outcome(), $reloaded->outcome());
-        $this->assertSame([], $reloaded->releaseEvents());
         $row = DB::table('trading_trade_signals')->sole();
         $this->assertSame('SignalRejected', $row->outcome);
         $this->assertNull($row->issued_at);
@@ -103,13 +103,12 @@ final class TradeSignalRepositoryTest extends TestCase
         $repository = $this->app->make(TradeSignalRepositoryInterface::class);
         $repository->add(TradeSignalBuilder::received(Direction::Short));
         $declined = $repository->getLocked(new TradeSignalId(TradeSignalBuilder::ID));
-        $declined->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new \DateTimeImmutable('2026-11-09T10:00:00.5Z'));
+        $declined->evaluateValidityAndDirection(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new \DateTimeImmutable('2026-11-09T10:00:00.5Z'), new TestDomainEventRecorder);
 
         $repository->save($declined);
         $reloaded = $repository->get($declined->id());
 
         $this->assertEquals($declined->state(), $reloaded->state());
-        $this->assertSame([], $reloaded->releaseEvents());
         $row = DB::table('trading_trade_signals')->sole();
         $this->assertSame('SignalDeclined', $row->outcome);
         $this->assertSame('UnsupportedDirection', $row->outcome_reason);

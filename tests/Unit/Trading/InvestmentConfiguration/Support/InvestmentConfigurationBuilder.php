@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Trading\InvestmentConfiguration\Support;
 
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AuthorizedAnalyticsApplications;
@@ -52,7 +54,10 @@ final class InvestmentConfigurationBuilder
         return $this;
     }
 
-    public function create(): InvestmentConfiguration
+    /**
+     * Records InvestmentConfigurationCreated into the recorder given, or into a recorder of its own.
+     */
+    public function create(DomainEventRecorderInterface $recorder = new TestDomainEventRecorder): InvestmentConfiguration
     {
         return InvestmentConfiguration::create(
             new InvestmentConfigurationId(self::ID),
@@ -63,6 +68,7 @@ final class InvestmentConfigurationBuilder
             LimitPriceTolerance::fromPercentage('1.50'),
             $this->authorizedAnalyticsApplications,
             KnownAnalyticsApplications::of(new AnalyticsApplicationId('demo-analytics'), new AnalyticsApplicationId('demo-analytics-2')),
+            $recorder,
         );
     }
 }

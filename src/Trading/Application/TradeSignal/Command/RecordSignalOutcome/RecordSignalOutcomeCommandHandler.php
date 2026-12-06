@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome;
 
-use LogicException;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
-use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
-use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 
 /**
@@ -24,7 +22,7 @@ final readonly class RecordSignalOutcomeCommandHandler
     public function __construct(
         private OrderRepositoryInterface $orders,
         private TradeSignalRepositoryInterface $tradeSignals,
-        private DomainEventBusInterface $domainEventBus,
+        private DomainEventRecorderInterface $recorder,
         private ClockInterface $clock,
         private LoggerInterface $logger,
     ) {}
@@ -42,14 +40,7 @@ final readonly class RecordSignalOutcomeCommandHandler
         }
 
         // The trade signal refuses an order status that is not terminal.
-        $tradeSignal->endAfterOrder($order->status(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
+        $tradeSignal->endAfterOrder($order->status(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now(), $this->recorder);
         $this->tradeSignals->save($tradeSignal);
-        $events = $tradeSignal->releaseEvents();
-        foreach ($events as $event) {
-            if (! $event instanceof TradeSignalDeclined) {
-                throw new LogicException(sprintf('The end of an order declines its trade signal and records nothing else, not %s.', $event::class));
-            }
-        }
-        $this->domainEventBus->dispatch($command->auditContext(), ...$events);
     }
 }

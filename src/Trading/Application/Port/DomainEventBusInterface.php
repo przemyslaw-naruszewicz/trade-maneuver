@@ -7,7 +7,7 @@ namespace TradeManeuver\Trading\Application\Port;
 use TradeManeuver\Trading\Application\Audit\AuditContext;
 
 /**
- * Hands the domain events that an aggregate released to their local handlers, synchronously, in the caller's
+ * Hands the domain events that a command recorded to their local handlers, synchronously, in the caller's
  * transaction. A handler's failure reaches the caller and rolls the transaction back.
  */
 interface DomainEventBusInterface

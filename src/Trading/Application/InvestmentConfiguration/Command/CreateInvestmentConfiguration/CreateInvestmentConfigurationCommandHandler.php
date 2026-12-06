@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration;
 
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
-use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Exception\InvestmentConfigurationRefAlreadyUsedException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\InvestmentConfiguration;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
@@ -21,8 +21,8 @@ final readonly class CreateInvestmentConfigurationCommandHandler
 {
     public function __construct(
         private InvestmentConfigurationRepositoryInterface $investmentConfigurations,
-        private DomainEventBusInterface $domainEventBus,
         private AnalyticsApplicationRegistryInterface $analyticsApplicationRegistry,
+        private DomainEventRecorderInterface $recorder,
     ) {}
 
     public function handle(CreateInvestmentConfigurationCommand $command): void
@@ -37,6 +37,7 @@ final readonly class CreateInvestmentConfigurationCommandHandler
             LimitPriceTolerance::fromPercentage($command->limitPriceTolerance),
             $this->authorizedAnalyticsApplications($command->authorizedAnalyticsApplications),
             $this->analyticsApplicationRegistry->known(),
+            $this->recorder,
         );
 
         if ($this->investmentConfigurations->existsWithReference($reference)) {
@@ -44,7 +45,6 @@ final readonly class CreateInvestmentConfigurationCommandHandler
         }
 
         $this->investmentConfigurations->add($investmentConfiguration);
-        $this->domainEventBus->dispatch($command->auditContext(), ...$investmentConfiguration->releaseEvents());
     }
 
     /**

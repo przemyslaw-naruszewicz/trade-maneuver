@@ -7,7 +7,7 @@ namespace TradeManeuver\Trading\Application\Order\Command\ApproveOrder;
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
-use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
@@ -28,7 +28,7 @@ final readonly class ApproveOrderCommandHandler
     public function __construct(
         private OrderRepositoryInterface $orders,
         private TradeSignalRepositoryInterface $tradeSignals,
-        private DomainEventBusInterface $domainEventBus,
+        private DomainEventRecorderInterface $recorder,
         private ClockInterface $clock,
     ) {}
 
@@ -48,9 +48,8 @@ final readonly class ApproveOrderCommandHandler
             $order = $this->orders->get($orderId);
             $newLimitPrice = $newLimitPriceAmount === null ? null : LimitPrice::of($newLimitPriceAmount, $order->limitPrice()->currencyCode());
             $validUntil = $this->tradeSignals->get($order->tradeSignalId())->validUntil();
-            $order->approve($newLimitPrice, $validUntil, $this->clock->now());
+            $order->approve($newLimitPrice, $validUntil, $this->clock->now(), $this->recorder);
             $this->orders->save($order);
-            $this->domainEventBus->dispatch($command->auditContext(), ...$order->releaseEvents());
         } catch (OrderNotAwaitingApprovalException|OrderChangedConcurrentlyException $decidedFirst) {
             throw OrderAlreadyDecidedException::forOrder($orderId, $decidedFirst);
         } catch (OrderDoesNotExistException $missing) {

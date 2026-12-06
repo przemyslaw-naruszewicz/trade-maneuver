@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Illuminate\Support\Str;
 use Tests\Unit\Trading\InvestmentConfiguration\Support\InvestmentConfigurationBuilder;
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
@@ -61,6 +62,7 @@ trait OrdersAwaitingApproval
                 UtcTimestamp::fromString($validUntil),
             ),
             new DateTimeImmutable(TradeSignalBuilder::RECEIVED_AT),
+            new TestDomainEventRecorder,
         );
         $tradeSignals->add($tradeSignal);
         $order = $tradeSignal->createOrder(
@@ -69,6 +71,7 @@ trait OrdersAwaitingApproval
             OrderBuilder::settings(),
             $tradeSignals->nextOutcomeIdentity(),
             new DateTimeImmutable(OrderBuilder::CREATED_AT),
+            new TestDomainEventRecorder,
         );
         $this->assertInstanceOf(Order::class, $order);
         $this->app->make(OrderRepositoryInterface::class)->add($order);

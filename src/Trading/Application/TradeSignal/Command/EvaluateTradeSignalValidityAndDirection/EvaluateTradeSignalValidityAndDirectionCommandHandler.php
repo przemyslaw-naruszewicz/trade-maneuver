@@ -9,6 +9,7 @@ use Psr\Log\LoggerInterface;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\EvaluationStep;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\EvaluationStepCompletion;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 
@@ -22,6 +23,7 @@ final readonly class EvaluateTradeSignalValidityAndDirectionCommandHandler
         private TradeSignalRepositoryInterface $tradeSignals,
         private TradeSignalEvaluationStoreInterface $evaluationStore,
         private EvaluationStepCompletion $stepCompletion,
+        private DomainEventRecorderInterface $recorder,
         private ClockInterface $clock,
         private LoggerInterface $logger,
     ) {}
@@ -42,8 +44,8 @@ final readonly class EvaluateTradeSignalValidityAndDirectionCommandHandler
 
         $progress = $this->evaluationStore->progressOf($id);
         if (! $progress->hasPassed(EvaluationStep::ValidityAndDirection)) {
-            $tradeSignal->evaluateValidityAndDirection($this->tradeSignals->nextOutcomeIdentity(), $this->clock->now());
-            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::ValidityAndDirection, $command->auditContext());
+            $tradeSignal->evaluateValidityAndDirection($this->tradeSignals->nextOutcomeIdentity(), $this->clock->now(), $this->recorder);
+            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::ValidityAndDirection);
         }
 
         if (! $tradeSignal->awaitsEvaluation() || $progress->hasPassed(EvaluationStep::InstrumentChecks)) {

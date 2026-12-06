@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Application\TradeSignal\Command\CreateOrderForTradeSignal;
 
 use Psr\Clock\ClockInterface;
-use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\EvaluationStep;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\EvaluationStepCompletion;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
+use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\Exception\InvestmentConfigurationDoesNotExistException;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
@@ -27,7 +27,7 @@ final readonly class CreateOrderForTradeSignalCommandHandler
         private OrderRepositoryInterface $orders,
         private TradeSignalEvaluationStoreInterface $evaluationStore,
         private EvaluationStepCompletion $stepCompletion,
-        private DomainEventBusInterface $domainEventBus,
+        private DomainEventRecorderInterface $recorder,
         private ClockInterface $clock,
     ) {}
 
@@ -53,15 +53,15 @@ final readonly class CreateOrderForTradeSignalCommandHandler
             $investmentConfiguration->orderSettings(),
             $this->tradeSignals->nextOutcomeIdentity(),
             $this->clock->now(),
+            $this->recorder,
         );
         if ($order === null) {
-            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::OrderCreation, $command->auditContext());
+            $this->stepCompletion->complete($tradeSignal, $progress, EvaluationStep::OrderCreation);
 
             return;
         }
 
         $this->orders->add($order);
-        $this->domainEventBus->dispatch($command->auditContext(), ...$order->releaseEvents());
         $progress->pass(EvaluationStep::OrderCreation, $this->clock->now());
         $this->evaluationStore->save($progress);
     }
