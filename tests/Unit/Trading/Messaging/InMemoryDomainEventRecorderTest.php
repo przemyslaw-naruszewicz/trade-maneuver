@@ -7,6 +7,8 @@ namespace Tests\Unit\Trading\Messaging;
 use LogicException;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
+use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Infrastructure\Messaging\InMemoryDomainEventRecorder;
 
 final class InMemoryDomainEventRecorderTest extends TestCase
@@ -27,7 +29,7 @@ final class InMemoryDomainEventRecorderTest extends TestCase
         $first = new stdClass;
         $second = new stdClass;
 
-        $recorder->openFrame('DemoCommand');
+        $recorder->openFrame(ApproveOrderCommand::class);
         $recorder->record($first);
         $recorder->record($second);
 
@@ -37,15 +39,15 @@ final class InMemoryDomainEventRecorderTest extends TestCase
     public function test_a_frame_is_refused_while_the_frame_of_another_command_is_open(): void
     {
         $recorder = new InMemoryDomainEventRecorder;
-        $recorder->openFrame('FirstDemoCommand');
+        $recorder->openFrame(ApproveOrderCommand::class);
         $event = new stdClass;
         $recorder->record($event);
 
         try {
-            $recorder->openFrame('SecondDemoCommand');
+            $recorder->openFrame(RefuseOrderCommand::class);
             $this->fail('The second frame was expected to be refused.');
         } catch (LogicException $refusal) {
-            $this->assertSame('SecondDemoCommand is refused: another command is still running, FirstDemoCommand.', $refusal->getMessage());
+            $this->assertSame(RefuseOrderCommand::class.' is refused: another command is still running, '.ApproveOrderCommand::class.'.', $refusal->getMessage());
         }
 
         $this->assertSame([$event], $recorder->frameEvents());
@@ -54,7 +56,7 @@ final class InMemoryDomainEventRecorderTest extends TestCase
     public function test_closing_the_frame_discards_its_events_and_ends_the_command(): void
     {
         $recorder = new InMemoryDomainEventRecorder;
-        $recorder->openFrame('FirstDemoCommand');
+        $recorder->openFrame(ApproveOrderCommand::class);
         $recorder->record(new stdClass);
 
         $recorder->closeFrame();
@@ -67,11 +69,11 @@ final class InMemoryDomainEventRecorderTest extends TestCase
     public function test_the_next_frame_starts_empty(): void
     {
         $recorder = new InMemoryDomainEventRecorder;
-        $recorder->openFrame('FirstDemoCommand');
+        $recorder->openFrame(ApproveOrderCommand::class);
         $recorder->record(new stdClass);
         $recorder->closeFrame();
 
-        $recorder->openFrame('SecondDemoCommand');
+        $recorder->openFrame(RefuseOrderCommand::class);
 
         $this->assertSame([], $recorder->frameEvents());
     }
