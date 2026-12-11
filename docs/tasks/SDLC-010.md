@@ -20,7 +20,7 @@ In scope:
 
 Out of scope:
 
-- The `SimulatedBroker` bounded context, its HTTP API, its simulation, its authentication, and its rate limit (TM-020).
+- `SimulatedBroker`, its HTTP API, its simulation, its authentication, and its rate limit (TM-020).
 - The broker gateway adapter for the service (TM-020).
 - A new CI job: the existing `quality` job runs `make ci`, which runs `bin/ci`.
 - A real broker in any form.
@@ -45,9 +45,10 @@ Out of scope:
 
 ## Decisions
 
-- The service is a second instance of this Laravel application, and TM-020 adds the `SimulatedBroker` bounded context to it (owner decision, 2026-12-11).
+- The service is a second instance of this Laravel application, and TM-020 adds `SimulatedBroker`, a stand-in for an external broker, to it (owner decision, 2026-12-11).
 - This task delivers the environment that TM-020's adapter tests need, as the [definition of ready](../../SDLC.md#definition-of-ready) requires for a tool that an AC's verification needs (owner decision, 2026-12-11).
 - `php artisan serve` is Laravel's own server. The service answers only the adapter tests and the local flow, so it needs no nginx service of its own.
+- The service runs no scheduler, because reading its feed advances the simulated orders (TM-020, owner decision, 2026-12-11).
 - The service uses the project's PHP image, which `make scan-images` already scans.
 
 ## Constraints
