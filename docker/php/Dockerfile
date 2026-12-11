@@ -1,4 +1,4 @@
-FROM php:8.5.13-fpm-alpine@sha256:51414d5291758fe27f58a64c7e8a078465d32cc7dcef7bda803f5b36019802e0
+FROM php:8.5.13-fpm-alpine@sha256:cb7b14ce4f380d9c3785a6a5c88fb1624026bdf6c907c5620605809cc541adc5
 
 RUN apk add --no-cache git unzip icu-libs libpq libzip \
     && apk add --no-cache --virtual .build-deps \
