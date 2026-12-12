@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Trading\Broker;
 
 use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
@@ -105,6 +106,17 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $repeated = $second->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
 
         $this->assertNotSame($first, $second);
+        $this->assertSame($accepted->toString(), $repeated->toString());
+    }
+
+    public function test_rolling_back_a_trading_transaction_does_not_remove_an_order_the_simulated_broker_accepted(): void
+    {
+        DB::beginTransaction();
+        $accepted = $this->gateway()->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        DB::rollBack();
+
+        $repeated = $this->gateway()->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+
         $this->assertSame($accepted->toString(), $repeated->toString());
     }
 
