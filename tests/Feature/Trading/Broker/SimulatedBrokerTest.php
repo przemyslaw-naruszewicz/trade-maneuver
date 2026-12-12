@@ -150,6 +150,18 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->simulatedBrokerWith([['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'DEMO_X']]);
     }
 
+    public function test_repeating_the_scheduled_step_does_not_deliver_a_fill_twice(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        $commandBus = new CapturingCommandBus;
+
+        $this->deliverFills($gateway, $commandBus);
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertCount(1, $commandBus->commands, 'The fill was expected to be delivered once.');
+    }
+
     protected function gateway(): BrokerGatewayInterface
     {
         return $this->app->make(BrokerGatewayInterface::class);
