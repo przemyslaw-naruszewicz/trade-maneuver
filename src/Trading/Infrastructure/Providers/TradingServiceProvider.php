@@ -74,6 +74,7 @@ use TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome\Re
 use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommand;
 use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalDeclinedSignalOutcomeHandler;
+use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalOrderEndedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
@@ -90,6 +91,7 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
+use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalOrderEnded;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
@@ -163,6 +165,7 @@ final class TradingServiceProvider extends ServiceProvider
         TradeSignalReceived::class => [TradeSignalReceivedAuditHandler::class],
         TradeSignalRejected::class => [TradeSignalRejectedSignalOutcomeHandler::class],
         TradeSignalDeclined::class => [TradeSignalDeclinedSignalOutcomeHandler::class],
+        TradeSignalOrderEnded::class => [TradeSignalOrderEndedSignalOutcomeHandler::class],
         OrderCreated::class => [OrderCreatedAuditHandler::class],
         OrderApproved::class => [OrderApprovedAuditHandler::class],
         OrderRefused::class => [OrderRefusedAuditHandler::class],

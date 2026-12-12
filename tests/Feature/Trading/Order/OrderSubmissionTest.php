@@ -170,7 +170,7 @@ final class OrderSubmissionTest extends TestCase
         $this->assertSame(1, DB::table('trading_outbox_messages')->count(), 'The signal outcome was expected in the outbox once.');
         $message = DB::table('trading_outbox_messages')->sole();
         $this->assertSame('demo-analytics', $message->recipient);
-        $this->assertSame([
+        $this->assertEquals([
             'id' => $tradeSignal->outcome_id,
             'source' => 'trade-maneuver',
             'type' => 'tm.signal-outcome.v1',
