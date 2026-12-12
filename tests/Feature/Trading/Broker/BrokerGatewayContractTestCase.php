@@ -61,6 +61,20 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $this->assertSame($first->toString(), $repeated->toString());
     }
 
+    public function test_the_fill_of_an_accepted_order_is_delivered_as_a_command_with_its_client_order_identity_and_executed_quantity(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        $commandBus = new CapturingCommandBus;
+
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertNotEmpty($commandBus->commands, 'The fill was expected to be delivered.');
+        foreach ($commandBus->commands as $command) {
+            $this->assertEquals(new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(19)), $command);
+        }
+    }
+
     public function test_the_lookup_of_an_available_instrument_returns_its_availability_and_quote_currency(): void
     {
         $listing = $this->gateway()->lookUpInstrument(new Instrument('DEMO_A', new Mic('DEMO')));
