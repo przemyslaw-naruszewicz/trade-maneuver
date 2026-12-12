@@ -224,7 +224,7 @@ final class TradeSignal
 
         match ($orderStatus) {
             OrderStatus::RefusedByOperator => $this->decline(DeclineReason::RefusedByOperator, $outcomeId, $endedAt, $recorder),
-            OrderStatus::Filled => $this->endWithOrderOutcome(SignalOutcome::orderFilled($outcomeId, $executedQuantity, $endedAt), $recorder),
+            OrderStatus::Filled => $this->endWithOrderOutcome(SignalOutcome::orderFilled($outcomeId, $executedQuantity, $endedAt), $executedQuantity, $recorder),
             default => throw new InvalidTradeSignalStateException(sprintf('An order that is %s gives its trade signal no signal outcome.', $orderStatus->value)),
         };
     }
@@ -306,10 +306,10 @@ final class TradeSignal
         $recorder->record(new TradeSignalRejected($this->id, $this->source, $this->outcome, $violations));
     }
 
-    private function endWithOrderOutcome(SignalOutcome $outcome, DomainEventRecorderInterface $recorder): void
+    private function endWithOrderOutcome(SignalOutcome $outcome, ExecutedQuantity $executedQuantity, DomainEventRecorderInterface $recorder): void
     {
         $this->outcome = $outcome;
-        $recorder->record(new TradeSignalOrderEnded($this->id, $this->source, $outcome));
+        $recorder->record(new TradeSignalOrderEnded($this->id, $this->source, $outcome, $executedQuantity));
     }
 
     private function decline(

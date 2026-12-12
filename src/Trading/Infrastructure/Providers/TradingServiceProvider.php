@@ -329,7 +329,8 @@ final class TradingServiceProvider extends ServiceProvider
      */
     private function scheduleSimulatedBrokerStep(Schedule $schedule): void
     {
-        $seconds = (int) $this->app->make('config')->get('trading.simulated_broker.step_interval_seconds');
+        // The configuration file reads the interval as an integer.
+        $seconds = $this->app->make('config')->get('trading.simulated_broker.step_interval_seconds');
         $step = $schedule->call(fn () => $this->app->make(SimulatedBrokerStep::class)->advance())
             ->name('trading:simulated-broker-step')
             ->withoutOverlapping();

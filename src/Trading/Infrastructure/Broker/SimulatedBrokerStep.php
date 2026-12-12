@@ -62,15 +62,16 @@ final readonly class SimulatedBrokerStep
             ->whereNull('fill_delivered_at')
             ->orderBy('filled_at')
             ->get(['broker_order_id', 'client_order_id', 'executed_quantity']);
+        /** @var object{broker_order_id: string, client_order_id: string, executed_quantity: int} $fill */
         foreach ($fills as $fill) {
-            $clientOrderId = (string) $fill->client_order_id;
+            $clientOrderId = $fill->client_order_id;
             try {
-                $this->commandBus->dispatch(new RecordOrderFillCommand(ClientOrderId::fromString($clientOrderId), ExecutedQuantity::of((int) $fill->executed_quantity)));
+                $this->commandBus->dispatch(new RecordOrderFillCommand(ClientOrderId::fromString($clientOrderId), ExecutedQuantity::of($fill->executed_quantity)));
             } catch (Throwable $exception) {
                 // Any failure leaves the fill undelivered for the next step, so one fill does not stop the others.
                 $this->logger->error('The simulated broker could not deliver a fill. The next step delivers it again.', [
                     'clientOrderId' => $clientOrderId,
-                    'brokerOrderId' => (string) $fill->broker_order_id,
+                    'brokerOrderId' => $fill->broker_order_id,
                     'exception' => $exception,
                 ]);
 

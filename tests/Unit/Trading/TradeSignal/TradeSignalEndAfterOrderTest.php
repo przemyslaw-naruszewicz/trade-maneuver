@@ -68,6 +68,7 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $this->assertSame(TradeSignalBuilder::ID, $events[0]->id->toString());
         $this->assertSame('demo-analytics', $events[0]->source->toString());
         $this->assertSame($outcome, $events[0]->outcome);
+        $this->assertSame(19, $events[0]->executedQuantity->units());
     }
 
     /**

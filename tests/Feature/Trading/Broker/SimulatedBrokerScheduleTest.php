@@ -25,8 +25,9 @@ final class SimulatedBrokerScheduleTest extends TestCase
      */
     public static function intervals(): iterable
     {
-        yield 'every second' => [1, 1, '* * * * *'];
-        yield 'every 30 seconds' => [30, 30, '* * * * *'];
+        foreach ([1, 2, 5, 10, 15, 20, 30] as $seconds) {
+            yield sprintf('every %d seconds', $seconds) => [$seconds, $seconds, '* * * * *'];
+        }
         yield 'every minute' => [60, null, '* * * * *'];
     }
 

@@ -356,7 +356,9 @@ final class Order
         if ($units <= $this->executedQuantity->units()) {
             return false;
         }
-        if ($this->status !== OrderStatus::Open || $this->brokerOrderId === null) {
+        // Only an order the broker accepted has a broker order identity, and an accepted order that is no longer open
+        // has its entire quantity executed, which the check above already answered.
+        if ($this->brokerOrderId === null) {
             throw new InvalidOrderTransitionException(sprintf(
                 'Only an open order can be filled, and the order "%s" is %s.',
                 $this->id->toString(),

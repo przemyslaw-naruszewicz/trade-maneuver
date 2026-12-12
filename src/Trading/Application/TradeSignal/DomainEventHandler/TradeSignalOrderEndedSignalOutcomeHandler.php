@@ -29,17 +29,18 @@ final readonly class TradeSignalOrderEndedSignalOutcomeHandler
         $signalId = $event->id->toString();
         $outcomeId = $event->outcome->id->toString();
         $outcome = $event->outcome->type->value;
-        $executedQuantity = $event->outcome->executedQuantity?->units();
-        $values = ['outcomeId' => $outcomeId, 'outcome' => $outcome];
-        if ($executedQuantity !== null) {
-            $values['executedQuantity'] = (string) $executedQuantity;
-        }
-        $this->auditTrail->record(new AuditRecordDto($context->actor, $event->outcome->occurredAt, 'trade_signal', $signalId, 'order_ended', $values));
+        $executedQuantity = $event->executedQuantity->units();
+        $this->auditTrail->record(new AuditRecordDto($context->actor, $event->outcome->occurredAt, 'trade_signal', $signalId, 'order_ended', [
+            'outcomeId' => $outcomeId,
+            'outcome' => $outcome,
+            'executedQuantity' => (string) $executedQuantity,
+        ]));
         $this->integrationEventPublisher->publish(SignalOutcomeIntegrationEvent::of($event->id, $event->outcome, $event->source));
         $this->logger->info('The order of a trade signal ended, so the trade signal ended with its signal outcome.', [
             'signalId' => $signalId,
-            ...$values,
-            ...($executedQuantity === null ? [] : ['executedQuantity' => $executedQuantity]),
+            'outcomeId' => $outcomeId,
+            'outcome' => $outcome,
+            'executedQuantity' => $executedQuantity,
         ]);
     }
 }

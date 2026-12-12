@@ -84,6 +84,8 @@ final class OrderSubmissionTest extends TestCase
             && $context['orderId'] === $orderId
             && $context['clientOrderId'] === 'tm-'.$orderId
             && $context['exception'] instanceof BrokerUnavailableException)->once();
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'The order is no longer approved, so it is not submitted again.'
+            && $context === ['orderId' => $orderId])->once();
     }
 
     public function test_when_the_command_that_records_the_acceptance_fails_the_order_stays_submitting_and_the_broker_is_not_called_again(): void
@@ -140,10 +142,10 @@ final class OrderSubmissionTest extends TestCase
         $audits = DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->whereIn('action', ['submission_started', 'accepted', 'filled'])->orderBy('id')->get();
         $this->assertSame(['submission_started', 'accepted', 'filled'], $audits->pluck('action')->all());
         $this->assertSame(['trade-maneuver', 'trade-maneuver', 'trade-maneuver'], $audits->pluck('actor')->all());
-        $values = $audits->map(fn (object $audit): array => json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR))->all();
-        $this->assertEquals(['tradeSignalId' => $tradeSignalId, 'clientOrderId' => 'tm-'.$orderId], $values[0]);
-        $this->assertEquals($chain, $values[1]);
-        $this->assertEquals([...$chain, 'executedQuantity' => '19'], $values[2]);
+        $values = $audits->map(fn (object $audit): array => self::sortedByKey(json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR)))->all();
+        $this->assertSame(self::sortedByKey(['tradeSignalId' => $tradeSignalId, 'clientOrderId' => 'tm-'.$orderId]), $values[0]);
+        $this->assertSame(self::sortedByKey($chain), $values[1]);
+        $this->assertSame(self::sortedByKey([...$chain, 'executedQuantity' => '19']), $values[2]);
         $logChain = ['signalId' => $tradeSignalId, 'orderId' => $orderId, 'clientOrderId' => 'tm-'.$orderId];
         $log->shouldHaveReceived('info', ['The submission of an order to the broker started.', $logChain])->once();
         $log->shouldHaveReceived('info', ['The broker accepted an order.', [...$logChain, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1']])->once();
@@ -180,8 +182,12 @@ final class OrderSubmissionTest extends TestCase
             'executedQuantity' => 19,
         ], json_decode((string) $message->payload, true, 512, JSON_THROW_ON_ERROR));
         $audit = DB::table('trading_audit_records')->where('entity_type', 'trade_signal')->where('entity_id', $tradeSignalId)->where('action', 'order_ended')->sole();
-        $this->assertEquals(['outcomeId' => $tradeSignal->outcome_id, 'outcome' => 'OrderFilled', 'executedQuantity' => '19'], json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR));
-        $log->shouldHaveReceived('info', ['The order of a trade signal ended, so the trade signal ended with its signal outcome.', ['signalId' => $tradeSignalId, 'outcomeId' => $tradeSignal->outcome_id, 'outcome' => 'OrderFilled', 'executedQuantity' => 19]])->once();
+        $this->assertSame(
+            self::sortedByKey(['outcomeId' => $tradeSignal->outcome_id, 'outcome' => 'OrderFilled', 'executedQuantity' => '19']),
+            self::sortedByKey(json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR)),
+        );
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'The order of a trade signal ended, so the trade signal ended with its signal outcome.'
+            && $context === ['signalId' => $tradeSignalId, 'outcomeId' => $tradeSignal->outcome_id, 'outcome' => 'OrderFilled', 'executedQuantity' => 19])->once();
     }
 
     private function submitOrder(string $orderId): void
@@ -192,6 +198,19 @@ final class OrderSubmissionTest extends TestCase
     private function recordSignalOutcomeOf(string $orderId): void
     {
         (new RecordSignalOutcomeJob($orderId))->handle($this->app->make(CommandBusInterface::class));
+    }
+
+    /**
+     * PostgreSQL stores JSONB keys in an order of its own.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private static function sortedByKey(array $values): array
+    {
+        ksort($values);
+
+        return $values;
     }
 
     private function tradeSignalIdOf(string $orderId): string

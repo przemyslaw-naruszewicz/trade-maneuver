@@ -163,21 +163,26 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertCount(1, $commandBus->commands, 'The fill was expected to be delivered once.');
     }
 
-    public function test_a_fill_whose_delivery_failed_is_delivered_by_the_next_step(): void
+    public function test_a_fill_whose_delivery_failed_is_delivered_by_the_next_step_and_does_not_hold_up_the_other_fills(): void
     {
         $gateway = $this->gateway();
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID));
         $commandBus = new CapturingCommandBus;
         $commandBus->failNextCommands(1);
         $log = Log::spy();
 
         $this->deliverFills($gateway, $commandBus);
-        $this->assertSame([], $commandBus->commands);
+        $this->assertCount(1, $commandBus->commands, 'The fill whose delivery did not fail was expected to be delivered.');
         $this->deliverFills($gateway, $commandBus);
 
-        $this->assertEquals([new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(19))], $commandBus->commands);
+        $this->assertEqualsCanonicalizing([
+            new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(19)),
+            new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::SECOND_ORDER_ID)), ExecutedQuantity::of(19)),
+        ], $commandBus->commands);
         $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The simulated broker could not deliver a fill. The next step delivers it again.'
-            && $context['clientOrderId'] === 'tm-'.self::FIRST_ORDER_ID
+            && in_array($context['clientOrderId'], ['tm-'.self::FIRST_ORDER_ID, 'tm-'.self::SECOND_ORDER_ID], true)
+            && is_string($context['brokerOrderId'])
             && $context['exception']->getMessage() === CapturingCommandBus::FAILURE)->once();
     }
 
