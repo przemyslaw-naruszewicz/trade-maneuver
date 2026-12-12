@@ -8,12 +8,14 @@ use Carbon\FactoryImmutable;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Hashing\Hasher;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Events\Dispatcher as EventDispatcher;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 use Livewire\Livewire;
 use PhpAmqpLib\Connection\AMQPConnectionConfig;
 use Psr\Clock\ClockInterface;
@@ -278,6 +280,7 @@ final class TradingServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->callAfterResolving(Schedule::class, $this->scheduleSimulatedBrokerStep(...));
         $this->loadMigrationsFrom(dirname(__DIR__).'/Resources/Migrations');
         $this->loadRoutesFrom(dirname(__DIR__, 2).'/Ui/Http/routes.php');
         Blade::anonymousComponentPath(resource_path('views/trading/components'), 'trading');
@@ -318,5 +321,31 @@ final class TradingServiceProvider extends ServiceProvider
             'database.connections.'.SimulatedBroker::CONNECTION,
             $config->get('database.connections.'.$config->get('database.default')),
         );
+    }
+
+    /**
+     * The scheduler runs the simulated broker's step at the configured interval. A step still running when the next
+     * one is due makes the next one skip.
+     */
+    private function scheduleSimulatedBrokerStep(Schedule $schedule): void
+    {
+        $seconds = (int) $this->app->make('config')->get('trading.simulated_broker.step_interval_seconds');
+        $step = $schedule->call(fn () => $this->app->make(SimulatedBrokerStep::class)->advance())
+            ->name('trading:simulated-broker-step')
+            ->withoutOverlapping();
+        match ($seconds) {
+            1 => $step->everySecond(),
+            2 => $step->everyTwoSeconds(),
+            5 => $step->everyFiveSeconds(),
+            10 => $step->everyTenSeconds(),
+            15 => $step->everyFifteenSeconds(),
+            20 => $step->everyTwentySeconds(),
+            30 => $step->everyThirtySeconds(),
+            60 => $step->everyMinute(),
+            default => throw new InvalidArgumentException(sprintf(
+                'trading.simulated_broker.step_interval_seconds must be one of 1, 2, 5, 10, 15, 20, 30, or 60, and it is %d.',
+                $seconds,
+            )),
+        };
     }
 }
