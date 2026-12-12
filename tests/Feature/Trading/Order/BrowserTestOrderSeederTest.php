@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
+use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
 use TradeManeuver\Trading\Infrastructure\Operator\BrowserTestOperatorSeeder;
 use TradeManeuver\Trading\Infrastructure\Order\BrowserTestOrderSeeder;
 use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
@@ -15,6 +16,9 @@ use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 final class BrowserTestOrderSeederTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** @var list<string|null> the simulated broker writes on a connection of its own */
+    protected array $connectionsToTransact = [null, SimulatedBroker::CONNECTION];
 
     private const string SEEDED_AT = '2026-11-09T10:00:00Z';
 
@@ -84,7 +88,7 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame('11.05', $approved->limit_price);
         $this->assertSame(18, $approved->quantity);
         $this->assertSame('none', $approved->execution_progress);
-        $refused = OrderOverviewReadModel::terminal()->sole();
+        $refused = OrderOverviewReadModel::terminal()->where('status', 'refused_by_operator')->sole();
         $this->assertSame('DEMO_C', $refused->instrument_symbol);
         $this->assertSame('refused_by_operator', $refused->status);
         $this->assertSame('23.99', $refused->reference_price_amount);
@@ -100,5 +104,26 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertDatabaseHas('trading_audit_records', ['entity_id' => $refused->id, 'action' => 'refused', 'actor' => $operator]);
         $this->assertSame(['SignalDeclined', 'RefusedByOperator'], array_values((array) DB::table('trading_trade_signals')->where('id', $refused->trade_signal_id)->first(['outcome', 'outcome_reason'])));
         $this->assertSame(['DEMO_A', 'DEMO_B', 'DEMO_C'], OrderOverviewReadModel::awaitingApproval()->pluck('instrument_symbol')->all());
+    }
+
+    public function test_the_seeder_creates_the_filled_order_of_the_orders_mockup_through_the_simulated_broker(): void
+    {
+        $this->seed(BrowserTestOrderSeeder::class);
+
+        $filled = OrderOverviewReadModel::terminal()->firstOrFail();
+        $this->assertSame('DEMO_A', $filled->instrument_symbol);
+        $this->assertSame('filled', $filled->status);
+        $this->assertSame('10.38', $filled->limit_price);
+        $this->assertSame('EUR', $filled->currency);
+        $this->assertSame(19, $filled->quantity);
+        $this->assertSame('complete', $filled->execution_progress);
+        $this->assertSame(19, $filled->executed_quantity);
+        $this->assertSame('2026-11-09 10:00:00+00', $filled->ended_at);
+        $this->assertSame('demo-analytics', $filled->analytics_application);
+        $this->assertSame('200.00', $filled->order_amount);
+        $this->assertSame(['OrderFilled', 19], array_values((array) DB::table('trading_trade_signals')->where('id', $filled->trade_signal_id)->first(['outcome', 'outcome_executed_quantity'])));
+        $this->assertSame(['filled', '10.38'], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$filled->id)->first(['status', 'fill_price'])));
+        $approved = OrderOverviewReadModel::otherNonTerminal()->sole();
+        $this->assertSame(['DEMO_A', 'approved', '11.05'], [$approved->instrument_symbol, $approved->status, $approved->limit_price]);
     }
 }
