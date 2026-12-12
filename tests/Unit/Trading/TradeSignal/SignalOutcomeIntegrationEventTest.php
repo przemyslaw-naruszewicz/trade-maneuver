@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Application\IntegrationEvent\SignalOutcomeIntegrationEvent;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcome;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
@@ -60,6 +61,27 @@ final class SignalOutcomeIntegrationEventTest extends TestCase
             'signalId' => TradeSignalBuilder::ID,
             'outcome' => 'SignalDeclined',
             'reason' => 'UnsupportedDirection',
+        ], $event->payload());
+    }
+
+    public function test_an_order_fill_becomes_the_outcome_message_schema_with_its_executed_quantity_and_no_reason(): void
+    {
+        $outcome = SignalOutcome::orderFilled(
+            new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID),
+            ExecutedQuantity::of(19),
+            new DateTimeImmutable('2026-11-09T11:05:00.25Z'),
+        );
+
+        $event = SignalOutcomeIntegrationEvent::of(new TradeSignalId(TradeSignalBuilder::ID), $outcome, new AnalyticsApplicationId('demo-analytics'));
+
+        $this->assertSame([
+            'id' => TradeSignalBuilder::OUTCOME_ID,
+            'source' => 'trade-maneuver',
+            'type' => 'tm.signal-outcome.v1',
+            'time' => '2026-11-09T11:05:00.250000Z',
+            'signalId' => TradeSignalBuilder::ID,
+            'outcome' => 'OrderFilled',
+            'executedQuantity' => 19,
         ], $event->payload());
     }
 }
