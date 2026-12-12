@@ -99,7 +99,7 @@ final class OrderDecisionCommandsTest extends TestCase
         $this->assertInstanceOf(OrderAlreadyDecidedException::class, $refusal);
         $this->assertInstanceOf(OrderNotAwaitingApprovalException::class, $refusal->getPrevious());
         $this->assertSame('approved', DB::table('trading_orders')->value('status'));
-        $this->assertSame(0, DB::table('jobs')->count());
+        $this->assertSame(0, DB::table('jobs')->where('payload', 'like', '%RecordSignalOutcomeJob%')->count());
     }
 
     /**

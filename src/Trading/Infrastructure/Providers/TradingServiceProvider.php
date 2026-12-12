@@ -8,15 +8,18 @@ use Carbon\FactoryImmutable;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Hashing\Hasher;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Events\Dispatcher as EventDispatcher;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 use Livewire\Livewire;
 use PhpAmqpLib\Connection\AMQPConnectionConfig;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
@@ -33,11 +36,20 @@ use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\Res
 use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommand;
+use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommandHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderAcceptedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderFilledAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderSubmissionStartedAuditHandler;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
@@ -46,6 +58,7 @@ use TradeManeuver\Trading\Application\Port\CommandInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\InboxInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
+use TradeManeuver\Trading\Application\Port\OrderSubmissionQueueInterface;
 use TradeManeuver\Trading\Application\Port\PasswordHasherInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
 use TradeManeuver\Trading\Application\Port\TotpAuthenticatorInterface;
@@ -64,6 +77,7 @@ use TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome\Re
 use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommand;
 use TradeManeuver\Trading\Application\TradeSignal\Command\SetAsideTradeSignalMessage\SetAsideTradeSignalMessageCommandHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalDeclinedSignalOutcomeHandler;
+use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalOrderEndedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
@@ -72,21 +86,27 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigu
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationEdited;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\Operator\Repository\OperatorRepositoryInterface;
+use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
+use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
+use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalOrderEnded;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 use TradeManeuver\Trading\Infrastructure\AnalyticsApplication\ConfiguredAnalyticsApplicationRegistry;
 use TradeManeuver\Trading\Infrastructure\Audit\PostgresAuditTrail;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
+use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBrokerStep;
 use TradeManeuver\Trading\Infrastructure\InvestmentConfiguration\InvestmentConfigurationRepository;
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
 use TradeManeuver\Trading\Infrastructure\Messaging\Inbox\PostgresInbox;
 use TradeManeuver\Trading\Infrastructure\Messaging\InMemoryDomainEventRecorder;
+use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedOrderSubmission;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedSignalOutcomeRecording;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedTradeSignalEvaluation;
 use TradeManeuver\Trading\Infrastructure\Messaging\LaravelCommandBus;
@@ -125,6 +145,9 @@ final class TradingServiceProvider extends ServiceProvider
         EditInvestmentConfigurationCommand::class => EditInvestmentConfigurationCommandHandler::class,
         ApproveOrderCommand::class => ApproveOrderCommandHandler::class,
         RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
+        StartOrderSubmissionCommand::class => StartOrderSubmissionCommandHandler::class,
+        RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
+        RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
         EvaluateTradeSignalValidityAndDirectionCommand::class => EvaluateTradeSignalValidityAndDirectionCommandHandler::class,
@@ -146,9 +169,13 @@ final class TradingServiceProvider extends ServiceProvider
         TradeSignalReceived::class => [TradeSignalReceivedAuditHandler::class],
         TradeSignalRejected::class => [TradeSignalRejectedSignalOutcomeHandler::class],
         TradeSignalDeclined::class => [TradeSignalDeclinedSignalOutcomeHandler::class],
+        TradeSignalOrderEnded::class => [TradeSignalOrderEndedSignalOutcomeHandler::class],
         OrderCreated::class => [OrderCreatedAuditHandler::class],
         OrderApproved::class => [OrderApprovedAuditHandler::class],
         OrderRefused::class => [OrderRefusedAuditHandler::class],
+        OrderSubmissionStarted::class => [OrderSubmissionStartedAuditHandler::class],
+        OrderAccepted::class => [OrderAcceptedAuditHandler::class],
+        OrderFilled::class => [OrderFilledAuditHandler::class],
         InvestmentConfigurationCreated::class => [InvestmentConfigurationCreatedAuditHandler::class],
         InvestmentConfigurationEdited::class => [InvestmentConfigurationEditedAuditHandler::class],
     ];
@@ -216,17 +243,27 @@ final class TradingServiceProvider extends ServiceProvider
         );
         $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);
         $this->app->bind(SignalOutcomeRecordingQueueInterface::class, QueuedSignalOutcomeRecording::class);
+        $this->app->bind(OrderSubmissionQueueInterface::class, QueuedOrderSubmission::class);
         $this->app->bind(
             TradeSignalEvaluationStoreInterface::class,
             fn ($app): TradeSignalEvaluationStore => new TradeSignalEvaluationStore($app->make(ConnectionInterface::class)),
         );
         // The simulated broker is the only broker outside tests, so nothing chooses between adapters.
+        $this->registerSimulatedBrokerConnection();
         $this->app->bind(
             BrokerGatewayInterface::class,
             fn ($app): SimulatedBroker => new SimulatedBroker(
                 (array) $app->make('config')->get('trading.simulated_broker.instruments', []),
+                $app->make('db')->connection(SimulatedBroker::CONNECTION),
+                $app->make(ClockInterface::class),
             ),
         );
+        $this->app->bind(SimulatedBrokerStep::class, fn ($app): SimulatedBrokerStep => new SimulatedBrokerStep(
+            $app->make('db')->connection(SimulatedBroker::CONNECTION),
+            $app->make(CommandBusInterface::class),
+            $app->make(ClockInterface::class),
+            $app->make(LoggerInterface::class),
+        ));
         $this->app->bind(AMQPConnectionConfig::class, function ($app): AMQPConnectionConfig {
             $config = $app->make('config');
             $connection = new AMQPConnectionConfig;
@@ -243,6 +280,7 @@ final class TradingServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->callAfterResolving(Schedule::class, $this->scheduleSimulatedBrokerStep(...));
         $this->loadMigrationsFrom(dirname(__DIR__).'/Resources/Migrations');
         $this->loadRoutesFrom(dirname(__DIR__, 2).'/Ui/Http/routes.php');
         Blade::anonymousComponentPath(resource_path('views/trading/components'), 'trading');
@@ -270,5 +308,45 @@ final class TradingServiceProvider extends ServiceProvider
                 EnrolOperatorTotpConsoleCommand::class,
             ]);
         }
+    }
+
+    /**
+     * The simulated broker writes on a connection of its own, a copy of the default one, so that its writes commit
+     * independently of Trading's transactions, as a remote system's would.
+     */
+    private function registerSimulatedBrokerConnection(): void
+    {
+        $config = $this->app->make('config');
+        $config->set(
+            'database.connections.'.SimulatedBroker::CONNECTION,
+            $config->get('database.connections.'.$config->get('database.default')),
+        );
+    }
+
+    /**
+     * The scheduler runs the simulated broker's step at the configured interval. A step still running when the next
+     * one is due makes the next one skip.
+     */
+    private function scheduleSimulatedBrokerStep(Schedule $schedule): void
+    {
+        // The configuration file reads the interval as an integer.
+        $seconds = $this->app->make('config')->get('trading.simulated_broker.step_interval_seconds');
+        $step = $schedule->call(fn () => $this->app->make(SimulatedBrokerStep::class)->advance())
+            ->name('trading:simulated-broker-step')
+            ->withoutOverlapping();
+        match ($seconds) {
+            1 => $step->everySecond(),
+            2 => $step->everyTwoSeconds(),
+            5 => $step->everyFiveSeconds(),
+            10 => $step->everyTenSeconds(),
+            15 => $step->everyFifteenSeconds(),
+            20 => $step->everyTwentySeconds(),
+            30 => $step->everyThirtySeconds(),
+            60 => $step->everyMinute(),
+            default => throw new InvalidArgumentException(sprintf(
+                'trading.simulated_broker.step_interval_seconds must be one of 1, 2, 5, 10, 15, 20, 30, or 60, and it is %d.',
+                $seconds,
+            )),
+        };
     }
 }

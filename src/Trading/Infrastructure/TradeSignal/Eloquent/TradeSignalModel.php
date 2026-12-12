@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $outcome_occurred_at
  * @property list<array{field: string, message: string}>|null $outcome_violations
  * @property string|null $outcome_reason
+ * @property int|null $outcome_executed_quantity
  */
 final class TradeSignalModel extends Model
 {

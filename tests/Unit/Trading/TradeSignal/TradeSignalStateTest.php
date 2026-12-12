@@ -12,6 +12,7 @@ use ReflectionClass;
 use ReflectionProperty;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
+use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalOrderEnded;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Confidence;
@@ -60,6 +61,7 @@ final class TradeSignalStateTest extends TestCase
         yield 'state DTO' => [TradeSignalStateDto::class];
         yield 'received event' => [TradeSignalReceived::class];
         yield 'rejected event' => [TradeSignalRejected::class];
+        yield 'order ended event' => [TradeSignalOrderEnded::class];
         yield 'identity' => [TradeSignalId::class];
         yield 'content' => [TradeSignalContent::class];
         yield 'timestamp' => [UtcTimestamp::class];

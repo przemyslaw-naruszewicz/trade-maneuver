@@ -12,6 +12,8 @@ use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
+use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\Exception\TradeSignalDoesNotExistException;
@@ -115,7 +117,26 @@ final class TradeSignalRepositoryTest extends TestCase
         $this->assertSame(TradeSignalBuilder::OUTCOME_ID, $row->outcome_id);
         $this->assertSame('2026-11-09 10:00:00.5+00', $row->outcome_occurred_at);
         $this->assertNull($row->outcome_violations);
+        $this->assertNull($row->outcome_executed_quantity);
         $this->assertSame('short', $row->direction);
+    }
+
+    public function test_a_trade_signal_ended_by_an_order_fill_is_saved_with_the_executed_quantity_and_round_trips(): void
+    {
+        $repository = $this->app->make(TradeSignalRepositoryInterface::class);
+        $repository->add(TradeSignalBuilder::received());
+        $filled = $repository->getLocked(new TradeSignalId(TradeSignalBuilder::ID));
+        $filled->endAfterOrder(OrderStatus::Filled, ExecutedQuantity::of(19), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new \DateTimeImmutable('2026-11-09T11:05:00.5Z'), new TestDomainEventRecorder);
+
+        $repository->save($filled);
+        $reloaded = $repository->get($filled->id());
+
+        $this->assertEquals($filled->state(), $reloaded->state());
+        $row = DB::table('trading_trade_signals')->sole();
+        $this->assertSame('OrderFilled', $row->outcome);
+        $this->assertSame(19, $row->outcome_executed_quantity);
+        $this->assertNull($row->outcome_reason);
+        $this->assertNull($row->outcome_violations);
     }
 
     public function test_saving_a_trade_signal_without_an_outcome_keeps_it_awaiting_evaluation(): void
@@ -150,7 +171,7 @@ final class TradeSignalRepositoryTest extends TestCase
     {
         $repository = $this->app->make(TradeSignalRepositoryInterface::class);
         $repository->add(TradeSignalBuilder::rejected());
-        DB::table('trading_trade_signals')->update(['outcome' => 'OrderFilled']);
+        DB::table('trading_trade_signals')->update(['outcome' => 'OrderExpired']);
 
         $this->expectException(\ValueError::class);
 

@@ -22,6 +22,8 @@ use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistException;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
@@ -33,7 +35,7 @@ use TradeManeuver\Trading\Infrastructure\Order\Eloquent\OrderModel;
 /**
  * The unique index on the trade signal refuses a second order for it, also when two connections insert at once.
  * Saving is an optimistic version check: the update requires the version the order was loaded at, so of two
- * concurrent decisions, the one that saves second changes nothing.
+ * concurrent changes, such as two decisions or two fills, the one that saves second changes nothing.
  */
 final class OrderRepository implements OrderRepositoryInterface
 {
@@ -55,7 +57,9 @@ final class OrderRepository implements OrderRepositoryInterface
         $model->trade_signal_id = $state->tradeSignalId->toString();
         $model->investment_configuration_id = $state->investmentConfigurationId->toString();
         $model->status = $state->status->value;
+        $model->broker_order_id = $state->brokerOrderId?->toString();
         $model->execution_progress = $state->executionProgress->value;
+        $model->executed_quantity = $state->executedQuantity->units();
         $model->direction = $state->direction->value;
         $model->instrument_symbol = $state->instrument->symbol();
         $model->instrument_mic = $state->instrument->mic()->code();
@@ -93,7 +97,9 @@ final class OrderRepository implements OrderRepositoryInterface
                 new TradeSignalId($model->trade_signal_id),
                 new InvestmentConfigurationId($model->investment_configuration_id),
                 OrderStatus::from($model->status),
+                $model->broker_order_id === null ? null : new BrokerOrderId($model->broker_order_id),
                 ExecutionProgress::from($model->execution_progress),
+                ExecutedQuantity::of($model->executed_quantity),
                 OrderDirection::from($model->direction),
                 new Instrument($model->instrument_symbol, new Mic($model->instrument_mic)),
                 LimitPrice::of($model->limit_price, $model->currency),
@@ -112,7 +118,8 @@ final class OrderRepository implements OrderRepositoryInterface
     }
 
     /**
-     * Writes what a decision changes, only while the stored version is still the loaded one, and increments it.
+     * Writes what a decision, the submission, or execution changes, only while the stored version is still the loaded
+     * one, and increments it.
      */
     public function save(Order $order): void
     {
@@ -121,6 +128,9 @@ final class OrderRepository implements OrderRepositoryInterface
 
         $updated = OrderModel::query()->whereKey($id)->where('version', $state->version)->update([
             'status' => $state->status->value,
+            'broker_order_id' => $state->brokerOrderId?->toString(),
+            'execution_progress' => $state->executionProgress->value,
+            'executed_quantity' => $state->executedQuantity->units(),
             'limit_price' => $state->limitPrice->amount(),
             'quantity' => $state->quantity->units(),
             'ended_at' => $state->endedAt?->format(self::TIME_FORMAT),
