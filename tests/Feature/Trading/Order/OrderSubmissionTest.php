@@ -125,8 +125,37 @@ final class OrderSubmissionTest extends TestCase
         $this->assertSame(1, DB::table('jobs')->where('payload', 'like', '%RecordSignalOutcomeJob%')->count(), 'The fill was expected to queue the recording of the signal outcome once.');
     }
 
+    public function test_the_logs_and_audit_records_of_a_filled_order_carry_the_full_identifier_chain(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $tradeSignalId = $this->tradeSignalIdOf($orderId);
+        $chain = ['tradeSignalId' => $tradeSignalId, 'clientOrderId' => 'tm-'.$orderId, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1'];
+        $this->approveOrderOf('DEMO_A');
+        $log = Log::spy();
+
+        $this->submitOrder($orderId);
+        $this->brokerGateway->deliverFills($this->app->make(CommandBusInterface::class));
+
+        $audits = DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->whereIn('action', ['submission_started', 'accepted', 'filled'])->orderBy('id')->get();
+        $this->assertSame(['submission_started', 'accepted', 'filled'], $audits->pluck('action')->all());
+        $this->assertSame(['trade-maneuver', 'trade-maneuver', 'trade-maneuver'], $audits->pluck('actor')->all());
+        $values = $audits->map(fn (object $audit): array => json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR))->all();
+        $this->assertEquals(['tradeSignalId' => $tradeSignalId, 'clientOrderId' => 'tm-'.$orderId], $values[0]);
+        $this->assertEquals($chain, $values[1]);
+        $this->assertEquals([...$chain, 'executedQuantity' => '19'], $values[2]);
+        $logChain = ['signalId' => $tradeSignalId, 'orderId' => $orderId, 'clientOrderId' => 'tm-'.$orderId];
+        $log->shouldHaveReceived('info', ['The submission of an order to the broker started.', $logChain])->once();
+        $log->shouldHaveReceived('info', ['The broker accepted an order.', [...$logChain, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1']])->once();
+        $log->shouldHaveReceived('info', ['An order is filled.', [...$logChain, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1', 'executedQuantity' => 19]])->once();
+    }
+
     private function submitOrder(string $orderId): void
     {
         $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
+    }
+
+    private function tradeSignalIdOf(string $orderId): string
+    {
+        return (string) DB::table('trading_orders')->where('id', $orderId)->value('trade_signal_id');
     }
 }
