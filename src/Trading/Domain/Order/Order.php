@@ -15,6 +15,7 @@ use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
@@ -22,6 +23,7 @@ use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderTransitionException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
+use TradeManeuver\Trading\Domain\Order\Exception\PartialFillNotSupportedException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
@@ -299,9 +301,61 @@ final class Order
         $recorder->record(new OrderAccepted($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $acceptedAt));
     }
 
+    /**
+     * Records the executed quantity that the broker reports for an open order after a fill, counted from the start of
+     * its execution. A report of no more than the executed quantity already recorded, such as a fill reported again,
+     * changes nothing. A fill of the entire quantity completes the execution progress, ends the order as filled, and
+     * records `OrderFilled`.
+     *
+     * @return bool whether the report changed the order
+     *
+     * @throws InvalidOrderValueException when the executed quantity exceeds the order quantity
+     * @throws InvalidOrderTransitionException when the order is not open
+     * @throws PartialFillNotSupportedException when part of the quantity stays unexecuted
+     */
     public function recordFill(ExecutedQuantity $executedQuantity, DateTimeImmutable $filledAt, DomainEventRecorderInterface $recorder): bool
     {
-        return false;
+        $units = $executedQuantity->units();
+        if ($units > $this->quantity->units()) {
+            throw new InvalidOrderValueException(sprintf(
+                'The executed quantity %d exceeds the quantity %d of the order "%s".',
+                $units,
+                $this->quantity->units(),
+                $this->id->toString(),
+            ));
+        }
+        if ($units <= $this->executedQuantity->units()) {
+            return false;
+        }
+        if ($this->status !== OrderStatus::Open || $this->brokerOrderId === null) {
+            throw new InvalidOrderTransitionException(sprintf(
+                'Only an open order can be filled, and the order "%s" is %s.',
+                $this->id->toString(),
+                $this->status->value,
+            ));
+        }
+        if ($units < $this->quantity->units()) {
+            throw new PartialFillNotSupportedException(sprintf(
+                'The broker reported %d of the %d units of the order "%s" as executed, and only a complete fill is processed.',
+                $units,
+                $this->quantity->units(),
+                $this->id->toString(),
+            ));
+        }
+        $this->executedQuantity = $executedQuantity;
+        $this->executionProgress = ExecutionProgress::Complete;
+        $this->status = OrderStatus::Filled;
+        $this->endedAt = $filledAt;
+        $recorder->record(new OrderFilled(
+            $this->id,
+            $this->tradeSignalId,
+            ClientOrderId::of($this->id),
+            $this->brokerOrderId,
+            $executedQuantity,
+            $filledAt,
+        ));
+
+        return true;
     }
 
     /**
