@@ -13,7 +13,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 /**
  * The public `tm.signal-outcome.v1` message, documented in docs/integration.md. The recipient is the analytics
  * application that sent the trade signal; it routes the message and is not part of the payload. A field that does not
- * apply to the outcome is absent: only a signal rejection has violations, and only a signal decline a reason.
+ * apply to the outcome is absent: only a signal rejection has violations, only a signal decline a reason, and only an
+ * order fill an executed quantity.
  */
 final readonly class SignalOutcomeIntegrationEvent
 {
@@ -31,6 +32,7 @@ final readonly class SignalOutcomeIntegrationEvent
         public string $outcome,
         public ?array $violations,
         public ?string $reason,
+        public ?int $executedQuantity,
         public string $recipient,
     ) {}
 
@@ -43,12 +45,13 @@ final readonly class SignalOutcomeIntegrationEvent
             $outcome->type->value,
             $outcome->violations === null ? null : self::violationsOf($outcome->violations),
             $outcome->reason?->value,
+            $outcome->executedQuantity?->units(),
             $recipient->toString(),
         );
     }
 
     /**
-     * @return array{id: string, source: string, type: string, time: string, signalId: string, outcome: string, violations?: list<array{field: string, message: string}>, reason?: string}
+     * @return array{id: string, source: string, type: string, time: string, signalId: string, outcome: string, violations?: list<array{field: string, message: string}>, reason?: string, executedQuantity?: int}
      */
     public function payload(): array
     {
@@ -65,6 +68,9 @@ final readonly class SignalOutcomeIntegrationEvent
         }
         if ($this->reason !== null) {
             $payload['reason'] = $this->reason;
+        }
+        if ($this->executedQuantity !== null) {
+            $payload['executedQuantity'] = $this->executedQuantity;
         }
 
         return $payload;
