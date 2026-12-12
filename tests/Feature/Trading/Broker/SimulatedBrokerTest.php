@@ -16,6 +16,7 @@ use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
@@ -143,6 +144,53 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         ], $orders->all());
     }
 
+    public function test_the_shipped_catalogue_rejects_an_order_for_demo_d_on_submission_and_never_fills_it(): void
+    {
+        $gateway = $this->gateway();
+
+        $result = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D', 9));
+        $commandBus = new CapturingCommandBus;
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertEquals(new OrderRejection('The simulated broker rejects every order for this instrument.'), $result);
+        $this->assertSame([], $commandBus->commands);
+        $this->assertSame(['rejected', 0], array_values((array) DB::table('simulated_broker_orders')->sole(['status', 'executed_quantity'])));
+    }
+
+    public function test_the_shipped_catalogue_fills_an_order_for_demo_b_by_12_units_at_the_first_step_and_4_more_at_the_second(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 28));
+        $commandBus = new CapturingCommandBus;
+
+        $this->deliverFills($gateway, $commandBus);
+        $this->assertSame([12, 'open', '10.38'], self::simulatedOrder());
+        $this->deliverFills($gateway, $commandBus);
+        $this->assertSame([16, 'open', '10.38'], self::simulatedOrder());
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertSame([16, 'open', '10.38'], self::simulatedOrder(), 'The remainder was expected to stay open.');
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->assertEquals([
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12)),
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(16)),
+        ], $commandBus->commands);
+    }
+
+    public function test_the_shipped_catalogue_caps_each_fill_of_an_order_for_demo_b_so_that_at_least_one_unit_stays_open(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 13));
+        $commandBus = new CapturingCommandBus;
+
+        $this->deliverFills($gateway, $commandBus);
+        $this->assertSame([12, 'open', '10.38'], self::simulatedOrder());
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertSame([12, 'open', '10.38'], self::simulatedOrder());
+        $this->assertEquals([new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(12))], $commandBus->commands);
+    }
+
     public function test_a_catalogue_entry_with_an_unknown_behavior_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -184,6 +232,17 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
             && in_array($context['clientOrderId'], ['tm-'.self::FIRST_ORDER_ID, 'tm-'.self::SECOND_ORDER_ID], true)
             && is_string($context['brokerOrderId'])
             && $context['exception']->getMessage() === CapturingCommandBus::FAILURE)->once();
+    }
+
+    /**
+     * @return array{int, string, string|null} the executed quantity, the status, and the fill price of the only simulated order
+     */
+    private static function simulatedOrder(): array
+    {
+        /** @var object{executed_quantity: int, status: string, fill_price: string|null} $order */
+        $order = DB::table('simulated_broker_orders')->sole(['executed_quantity', 'status', 'fill_price']);
+
+        return [$order->executed_quantity, $order->status, $order->fill_price];
     }
 
     protected function gateway(): BrokerGatewayInterface
