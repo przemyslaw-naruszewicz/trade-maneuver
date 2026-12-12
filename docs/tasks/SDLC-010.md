@@ -22,6 +22,7 @@ Out of scope:
 
 - `SimulatedBroker`, its HTTP API, its simulation, its authentication, and its rate limit (TM-020).
 - The broker gateway adapter for the service (TM-020).
+- Which routes each instance of the application registers (TM-020).
 - A new CI job: the existing `quality` job runs `make ci`, which runs `bin/ci`.
 - A real broker in any form.
 
