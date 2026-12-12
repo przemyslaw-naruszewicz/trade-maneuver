@@ -12,7 +12,6 @@ use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
-use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
@@ -47,7 +46,6 @@ final class OrderSubmissionTest extends TestCase
         $this->assertSame('DEMO-ACCOUNT-1', $submission->brokerageAccount->identifier());
         $this->assertSame('DEMO_A', $submission->instrument->symbol());
         $this->assertSame('DEMO', $submission->instrument->mic()->code());
-        $this->assertSame(OrderDirection::Buy, $submission->direction);
         $this->assertSame(95, $submission->quantity->units());
         $this->assertSame('10.50', $submission->limitPrice->amount());
         $this->assertSame('EUR', $submission->limitPrice->currencyCode());

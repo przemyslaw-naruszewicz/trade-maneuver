@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Assert;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
-use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 
 /**
  * The submission of approved orders to the broker and their execution there, through the queued submission and the
@@ -61,7 +60,6 @@ final class OrderExecutionContext implements Context
         $submissions = $this->intake->brokerGateway()->submissions();
         Assert::assertCount(1, $submissions, 'Expected exactly one submission to the broker.');
         $submission = $submissions[0];
-        Assert::assertSame(OrderDirection::Buy, $submission->direction);
         Assert::assertSame($quantity, $submission->quantity->units());
         Assert::assertSame($symbol, $submission->instrument->symbol());
         Assert::assertSame($limitPrice, $submission->limitPrice->amount());

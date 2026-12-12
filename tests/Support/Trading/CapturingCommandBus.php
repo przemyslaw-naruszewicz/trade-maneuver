@@ -26,6 +26,12 @@ final class CapturingCommandBus implements CommandBusInterface
         $this->commandsToFail = $count;
     }
 
+    /**
+     * @template TResult
+     *
+     * @param  CommandInterface<TResult>  $command
+     * @return TResult
+     */
     public function dispatch(CommandInterface $command): mixed
     {
         if ($this->commandsToFail > 0) {
@@ -34,7 +40,10 @@ final class CapturingCommandBus implements CommandBusInterface
             throw new RuntimeException(self::FAILURE);
         }
         $this->commands[] = $command;
+        // The commands of broker events return nothing.
+        /** @var TResult $nothing */
+        $nothing = null;
 
-        return null;
+        return $nothing;
     }
 }
