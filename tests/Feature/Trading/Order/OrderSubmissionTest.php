@@ -8,7 +8,9 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
+use Tests\Feature\Trading\Order\Support\FailingOrderAcceptedHandler;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
@@ -16,8 +18,10 @@ use Tests\TestCase;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\SubmitOrderJob;
+use TradeManeuver\Trading\Infrastructure\Messaging\LaravelDomainEventBus;
 
 /**
  * The submission of an approved order and the fills the broker reports, against PostgreSQL, with the deterministic
@@ -78,6 +82,27 @@ final class OrderSubmissionTest extends TestCase
             && $context['orderId'] === $orderId
             && $context['clientOrderId'] === 'tm-'.$orderId
             && $context['exception'] instanceof BrokerUnavailableException)->once();
+    }
+
+    public function test_when_the_command_that_records_the_acceptance_fails_the_order_stays_submitting_and_the_broker_is_not_called_again(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->approveOrderOf('DEMO_A');
+        $this->app->make(LaravelDomainEventBus::class)->listen(OrderAccepted::class, FailingOrderAcceptedHandler::class);
+
+        $failure = null;
+        try {
+            $this->submitOrder($orderId);
+        } catch (RuntimeException $exception) {
+            $failure = $exception;
+        }
+        $this->submitOrder($orderId);
+
+        $this->assertSame(FailingOrderAcceptedHandler::MESSAGE, $failure?->getMessage());
+        $this->assertSame('submitting', DB::table('trading_orders')->value('status'));
+        $this->assertNull(DB::table('trading_orders')->value('broker_order_id'));
+        $this->assertCount(1, $this->brokerGateway->submissions(), 'The broker was expected to be called once.');
+        $this->assertSame(0, DB::table('trading_audit_records')->where('entity_id', $orderId)->where('action', 'accepted')->count());
     }
 
     private function submitOrder(string $orderId): void
