@@ -151,6 +151,7 @@ final class Order
         ));
         $executedUnits = match ($state->executionProgress) {
             ExecutionProgress::None => 0,
+            ExecutionProgress::Partial => $state->executedQuantity->units(),
             ExecutionProgress::Complete => $state->quantity->units(),
         };
         self::ensureStored($executedUnits === $state->executedQuantity->units(), $id, sprintf(
@@ -388,6 +389,7 @@ final class Order
             ));
         }
         if ($units < $this->quantity->units()) {
+            return false;
             throw new PartialFillNotSupportedException(sprintf(
                 'The broker reported %d of the %d units of the order "%s" as executed, and only a complete fill is processed.',
                 $units,

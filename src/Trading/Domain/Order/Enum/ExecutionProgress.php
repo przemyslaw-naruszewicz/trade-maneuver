@@ -11,5 +11,6 @@ namespace TradeManeuver\Trading\Domain\Order\Enum;
 enum ExecutionProgress: string
 {
     case None = 'none';
+    case Partial = 'partial';
     case Complete = 'complete';
 }
