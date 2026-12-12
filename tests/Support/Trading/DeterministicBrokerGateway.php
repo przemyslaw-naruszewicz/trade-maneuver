@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Support\Trading;
 
 use Brick\Money\Currency;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -122,9 +124,18 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     }
 
     /**
-     * Reports the fills of the orders it accepted through the command bus, as the broker does.
+     * Reports the fills of the orders it accepted through the command bus, as the broker does. Each call reports them
+     * again, as a broker that repeats a report does.
      */
-    public function deliverFills(CommandBusInterface $commandBus): void {}
+    public function deliverFills(CommandBusInterface $commandBus): void
+    {
+        foreach ($this->acceptedOrders as $order) {
+            $submission = $order['submission'];
+            if (isset($this->symbolsFilledCompletely[$submission->instrument->symbol()])) {
+                $commandBus->dispatch(new RecordOrderFillCommand($submission->clientOrderId, ExecutedQuantity::of($submission->quantity->units())));
+            }
+        }
+    }
 
     /**
      * Every submission the gateway received, a repeated one included, in the order of receipt.

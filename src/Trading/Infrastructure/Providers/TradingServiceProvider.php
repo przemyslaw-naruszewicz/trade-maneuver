@@ -35,6 +35,8 @@ use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCom
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommand;
@@ -133,6 +135,7 @@ final class TradingServiceProvider extends ServiceProvider
         RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
         StartOrderSubmissionCommand::class => StartOrderSubmissionCommandHandler::class,
         RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
+        RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
         EvaluateTradeSignalValidityAndDirectionCommand::class => EvaluateTradeSignalValidityAndDirectionCommandHandler::class,

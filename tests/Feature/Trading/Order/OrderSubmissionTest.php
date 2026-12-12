@@ -16,6 +16,7 @@ use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
@@ -103,6 +104,25 @@ final class OrderSubmissionTest extends TestCase
         $this->assertNull(DB::table('trading_orders')->value('broker_order_id'));
         $this->assertCount(1, $this->brokerGateway->submissions(), 'The broker was expected to be called once.');
         $this->assertSame(0, DB::table('trading_audit_records')->where('entity_id', $orderId)->where('action', 'accepted')->count());
+    }
+
+    public function test_a_fill_reported_twice_changes_the_executed_quantity_once(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->approveOrderOf('DEMO_A');
+        $this->submitOrder($orderId);
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:05:00Z'));
+
+        $this->brokerGateway->deliverFills($this->app->make(CommandBusInterface::class));
+        $this->brokerGateway->deliverFills($this->app->make(CommandBusInterface::class));
+
+        $order = DB::table('trading_orders')->sole();
+        $this->assertSame('filled', $order->status);
+        $this->assertSame(19, $order->quantity);
+        $this->assertSame(19, $order->executed_quantity);
+        $this->assertSame('complete', $order->execution_progress);
+        $this->assertSame('2026-11-09 11:05:00+00', $order->ended_at);
+        $this->assertSame(1, DB::table('jobs')->where('payload', 'like', '%RecordSignalOutcomeJob%')->count(), 'The fill was expected to queue the recording of the signal outcome once.');
     }
 
     private function submitOrder(string $orderId): void
