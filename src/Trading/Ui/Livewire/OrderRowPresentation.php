@@ -37,6 +37,7 @@ final readonly class OrderRowPresentation
     public static function of(OrderOverviewReadModel $order): self
     {
         [$statusLabel, $statusClass] = self::statusOf(OrderStatus::from($order->status));
+        $progress = ExecutionProgress::from($order->execution_progress);
 
         return new self(
             $order->id,
@@ -44,8 +45,8 @@ final readonly class OrderRowPresentation
             $order->instrument_mic,
             $statusLabel,
             $statusClass,
-            self::executionProgressOf(ExecutionProgress::from($order->execution_progress), $order->quantity),
-            null,
+            self::executionProgressOf($progress, $order->executed_quantity, $order->quantity),
+            self::meterFillOf($progress),
             sprintf('%s %s', $order->limit_price, $order->currency),
             self::utc($order->valid_until),
             $order->ended_at === null ? null : self::utc($order->ended_at),
@@ -62,18 +63,31 @@ final readonly class OrderRowPresentation
             OrderStatus::AwaitingApproval => ['Awaiting approval', 'status-awaiting-approval'],
             OrderStatus::Approved => ['Approved', 'status-approved'],
             OrderStatus::RefusedByOperator => ['Refused by the operator', 'status-refused'],
-            OrderStatus::Submitting, OrderStatus::Open, OrderStatus::Filled => ['', ''],
+            OrderStatus::Submitting => ['Submitting', 'status-submitting'],
+            OrderStatus::Open => ['Open', 'status-open'],
+            OrderStatus::Filled => ['Filled', 'status-filled'],
         };
     }
 
     /**
-     * The progress and the executed quantity of the order's quantity. Execution adds partial and complete progress.
+     * The progress and the executed quantity of the order's quantity. Partial fills add partial progress.
      */
-    private static function executionProgressOf(ExecutionProgress $progress, int $quantity): string
+    private static function executionProgressOf(ExecutionProgress $progress, int $executedQuantity, int $quantity): string
     {
         return match ($progress) {
-            ExecutionProgress::None => sprintf('None, 0 of %d', $quantity),
-            ExecutionProgress::Complete => '',
+            ExecutionProgress::None => sprintf('None, %d of %d', $executedQuantity, $quantity),
+            ExecutionProgress::Complete => sprintf('Complete, %d of %d', $executedQuantity, $quantity),
+        };
+    }
+
+    /**
+     * The meter fills with the executed share of the quantity.
+     */
+    private static function meterFillOf(ExecutionProgress $progress): ?string
+    {
+        return match ($progress) {
+            ExecutionProgress::None => null,
+            ExecutionProgress::Complete => 'w-full',
         };
     }
 
