@@ -71,6 +71,29 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $this->assertSame(19, $events[0]->executedQuantity->units());
     }
 
+    public function test_an_order_rejected_by_the_broker_ends_its_trade_signal_with_an_order_rejection(): void
+    {
+        $tradeSignal = TradeSignalBuilder::received();
+        $recorder = new TestDomainEventRecorder;
+
+        $tradeSignal->endAfterOrder(OrderStatus::Rejected, ExecutedQuantity::none(), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
+
+        $outcome = $tradeSignal->outcome();
+        $this->assertNotNull($outcome);
+        $this->assertSame(SignalOutcomeType::OrderRejected, $outcome->type);
+        $this->assertNull($outcome->executedQuantity, 'An order rejection reports no executed quantity.');
+        $this->assertNull($outcome->reason);
+        $this->assertNull($outcome->violations);
+        $this->assertSame(TradeSignalBuilder::OUTCOME_ID, $outcome->id->toString());
+        $this->assertEquals(new DateTimeImmutable(self::ENDED_AT), $outcome->occurredAt);
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(TradeSignalOrderEnded::class, $events[0]);
+        $this->assertSame(TradeSignalBuilder::ID, $events[0]->id->toString());
+        $this->assertSame($outcome, $events[0]->outcome);
+        $this->assertSame(0, $events[0]->executedQuantity->units());
+    }
+
     /**
      * @return iterable<string, array{OrderStatus}>
      */

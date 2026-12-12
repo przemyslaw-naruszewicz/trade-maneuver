@@ -84,4 +84,20 @@ final class SignalOutcomeIntegrationEventTest extends TestCase
             'executedQuantity' => 19,
         ], $event->payload());
     }
+
+    public function test_an_order_rejection_becomes_the_outcome_message_schema_without_an_executed_quantity(): void
+    {
+        $outcome = SignalOutcome::orderRejected(new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable('2026-11-09T11:00:02.5Z'));
+
+        $event = SignalOutcomeIntegrationEvent::of(new TradeSignalId(TradeSignalBuilder::ID), $outcome, new AnalyticsApplicationId('demo-analytics'));
+
+        $this->assertSame([
+            'id' => TradeSignalBuilder::OUTCOME_ID,
+            'source' => 'trade-maneuver',
+            'type' => 'tm.signal-outcome.v1',
+            'time' => '2026-11-09T11:00:02.500000Z',
+            'signalId' => TradeSignalBuilder::ID,
+            'outcome' => 'OrderRejected',
+        ], $event->payload());
+    }
 }

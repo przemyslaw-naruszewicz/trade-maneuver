@@ -139,6 +139,24 @@ final class TradeSignalRepositoryTest extends TestCase
         $this->assertNull($row->outcome_violations);
     }
 
+    public function test_a_trade_signal_ended_by_an_order_rejection_is_saved_without_an_executed_quantity_and_round_trips(): void
+    {
+        $repository = $this->app->make(TradeSignalRepositoryInterface::class);
+        $repository->add(TradeSignalBuilder::received());
+        $rejected = $repository->getLocked(new TradeSignalId(TradeSignalBuilder::ID));
+        $rejected->endAfterOrder(OrderStatus::Rejected, ExecutedQuantity::none(), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new \DateTimeImmutable('2026-11-09T11:05:00.5Z'), new TestDomainEventRecorder);
+
+        $repository->save($rejected);
+        $reloaded = $repository->get($rejected->id());
+
+        $this->assertEquals($rejected->state(), $reloaded->state());
+        $row = DB::table('trading_trade_signals')->sole();
+        $this->assertSame('OrderRejected', $row->outcome);
+        $this->assertNull($row->outcome_executed_quantity);
+        $this->assertNull($row->outcome_reason);
+        $this->assertNull($row->outcome_violations);
+    }
+
     public function test_saving_a_trade_signal_without_an_outcome_keeps_it_awaiting_evaluation(): void
     {
         $repository = $this->app->make(TradeSignalRepositoryInterface::class);

@@ -367,6 +367,7 @@ final class TradeSignalTest extends TestCase
                 SignalOutcomeType::SignalDeclined => SignalOutcome::decline($outcomeId, DeclineReason::SignalExpired, $occurredAt),
                 SignalOutcomeType::SignalRejected => SignalOutcome::rejection($outcomeId, TradeSignalBuilder::violations(), $occurredAt),
                 SignalOutcomeType::OrderFilled => SignalOutcome::orderFilled($outcomeId, ExecutedQuantity::of(19), $occurredAt),
+                SignalOutcomeType::OrderRejected => SignalOutcome::orderRejected($outcomeId, $occurredAt),
             },
         );
     }

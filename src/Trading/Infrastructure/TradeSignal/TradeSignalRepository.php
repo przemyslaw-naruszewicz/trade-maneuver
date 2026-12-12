@@ -174,6 +174,7 @@ final class TradeSignalRepository implements TradeSignalRepositoryInterface
         return match (SignalOutcomeType::from((string) $model->outcome)) {
             SignalOutcomeType::SignalRejected => SignalOutcome::rejection($id, self::contractViolationsOf($model), $occurredAt),
             SignalOutcomeType::SignalDeclined => SignalOutcome::decline($id, DeclineReason::from((string) $model->outcome_reason), $occurredAt),
+            SignalOutcomeType::OrderRejected => SignalOutcome::orderRejected($id, $occurredAt),
             SignalOutcomeType::OrderFilled => SignalOutcome::orderFilled($id, ExecutedQuantity::of((int) $model->outcome_executed_quantity), $occurredAt),
         };
     }
