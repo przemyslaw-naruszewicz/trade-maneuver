@@ -196,6 +196,20 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertEquals([new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(12))], $commandBus->commands);
     }
 
+    public function test_an_order_for_demo_b_that_fills_no_more_does_not_stop_the_step_from_filling_a_later_one(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 13));
+        $commandBus = new CapturingCommandBus;
+        $this->deliverFills($gateway, $commandBus);
+        $this->travel(1)->seconds();
+        $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_B', 28));
+
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertSame([12, 12], DB::table('simulated_broker_orders')->orderBy('accepted_at')->pluck('executed_quantity')->all());
+    }
+
     public function test_a_catalogue_entry_with_an_unknown_behavior_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);

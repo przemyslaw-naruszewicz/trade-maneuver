@@ -68,6 +68,7 @@ final readonly class SimulatedBrokerStep
         $orders = $this->orders()
             ->where('status', self::OPEN)
             ->where('behavior', SimulatedOrderBehavior::FillPartly->value)
+            ->orderBy('accepted_at')
             ->get(['broker_order_id', 'quantity', 'executed_quantity']);
         /** @var object{broker_order_id: string, quantity: int, executed_quantity: int} $order */
         foreach ($orders as $order) {
