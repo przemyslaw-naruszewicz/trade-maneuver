@@ -21,6 +21,7 @@ use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
+use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalOrderEnded;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalReceived;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalRejected;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
@@ -206,7 +207,8 @@ final class TradeSignal
 
     /**
      * Ends the trade signal with the signal outcome of its order's terminal status: an order refused by the operator
-     * declines it with the reason `RefusedByOperator` and records `TradeSignalDeclined`.
+     * declines it with the reason `RefusedByOperator` and records `TradeSignalDeclined`, and a filled order ends it
+     * with `OrderFilled` and the executed quantity and records `TradeSignalOrderEnded`.
      *
      * @throws InvalidTradeSignalStateException when the trade signal already has a signal outcome, or when the status
      *                                          is not a terminal status with a signal outcome
@@ -222,7 +224,7 @@ final class TradeSignal
 
         match ($orderStatus) {
             OrderStatus::RefusedByOperator => $this->decline(DeclineReason::RefusedByOperator, $outcomeId, $endedAt, $recorder),
-            OrderStatus::Filled => null,
+            OrderStatus::Filled => $this->endWithOrderOutcome(SignalOutcome::orderFilled($outcomeId, $executedQuantity, $endedAt), $recorder),
             default => throw new InvalidTradeSignalStateException(sprintf('An order that is %s gives its trade signal no signal outcome.', $orderStatus->value)),
         };
     }
@@ -302,6 +304,12 @@ final class TradeSignal
     ): void {
         $this->outcome = SignalOutcome::rejection($outcomeId, $violations, $rejectedAt);
         $recorder->record(new TradeSignalRejected($this->id, $this->source, $this->outcome, $violations));
+    }
+
+    private function endWithOrderOutcome(SignalOutcome $outcome, DomainEventRecorderInterface $recorder): void
+    {
+        $this->outcome = $outcome;
+        $recorder->record(new TradeSignalOrderEnded($this->id, $this->source, $outcome));
     }
 
     private function decline(
