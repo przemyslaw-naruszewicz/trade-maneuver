@@ -50,8 +50,8 @@ If you need different ports, copy `.env.example` to `.env` before starting and c
 | `postgres` | PostgreSQL, persistent `postgres_data` volume | `127.0.0.1:54320` |
 | `rabbitmq` | RabbitMQ for trade signals and signal outcomes, persistent `rabbitmq_data` volume | internal |
 | `trade-signal-consumer` | `trading:consume-trade-signals`, which consumes trade signals from RabbitMQ | internal |
-| `queue` | Separate `queue:work` worker, which also evaluates accepted trade signals and publishes signal outcomes from the outbox to RabbitMQ | internal |
-| `scheduler` | Separate `schedule:work` process | internal |
+| `queue` | Separate `queue:work` worker, which also evaluates accepted trade signals, submits approved orders to the simulated broker, and publishes signal outcomes from the outbox to RabbitMQ | internal |
+| `scheduler` | Separate `schedule:work` process, which also runs the simulated broker's step | internal |
 | `node` | Node.js, Vite with hot reload | `127.0.0.1:5173` |
 
 The project directory is mounted into the containers, so editing PHP does not require rebuilding the image. After changing job code run `docker compose restart queue`; after changing the schedule run `docker compose restart scheduler`; after changing the consumer run `docker compose restart trade-signal-consumer`.
@@ -111,7 +111,7 @@ Each of these trade signals ends as its comment says. [The contract rules](docs/
 docker compose exec app php artisan demo-analytics:publish-trade-signal --investment-configuration-ref=demo-unknown-investment
 # SignalDeclined with the reason UnsupportedDirection: Trade Maneuver only buys.
 docker compose exec app php artisan demo-analytics:publish-trade-signal --direction=short
-# No signal outcome: DEMO_A passes evaluation and leads to an order awaiting approval.
+# No signal outcome yet: DEMO_A passes evaluation and leads to an order awaiting approval (see Local order execution).
 docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_A
 # SignalDeclined with the reason OrderAmountTooSmall: at 200.00 EUR and 1.50 %, the limit price 203.00 EUR exceeds the order amount.
 docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_A --reference-price=200.00
@@ -147,6 +147,27 @@ docker compose exec app php artisan trading:reset-operator-password operator@exa
 ```
 
 The first and the last command ask for the password without echo. The enrolment command prints the TOTP secret and its `otpauth://` URI once; add either to an authenticator app. Running it again replaces the secret.
+
+## Local order execution
+
+This run takes a trade signal all the way to its signal outcome, locally and against the simulated broker only. The simulated broker holds no market prices: it fills an order at its limit price, and the scripted behavior of the instrument in its catalogue, in `src/Trading/Infrastructure/Resources/config.php`, decides whether the order fills. Every order for `DEMO_A` is filled completely and ends with `OrderFilled`.
+
+1. Create the investment configuration of the [local trade signal flow](#local-trade-signal-flow) and the operator account of the [operator panel](#operator-panel).
+2. Publish a trade signal for `DEMO_A`:
+
+   ```sh
+   docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_A
+   ```
+
+3. Log in at http://localhost:8080/orders, where the order awaits approval, and approve it.
+4. The queue worker submits the order to the simulated broker. The scheduler runs the simulated broker's step every 5 seconds; the step fills the order and reports the fill to Trade Maneuver. The orders screen then lists the order under terminal orders as filled, with complete execution progress.
+5. Read the signal outcome, `OrderFilled` with the executed quantity:
+
+   ```sh
+   docker compose exec app php artisan demo-analytics:read-signal-outcomes
+   ```
+
+`TRADING_SIMULATED_BROKER_STEP_INTERVAL_SECONDS` sets the step's interval: 1, 2, 5, 10, 15, 20, 30, or 60 seconds. The simulated broker keeps its orders in its own PostgreSQL table, `simulated_broker_orders`, so they survive a restart.
 
 ## Quality checks
 
