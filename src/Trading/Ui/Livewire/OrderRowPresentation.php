@@ -25,6 +25,8 @@ final readonly class OrderRowPresentation
         public string $status,
         public string $statusClass,
         public string $executionProgress,
+        // The width class of the execution progress meter's fill, or null for an empty meter.
+        public ?string $meterFill,
         public string $limitPrice,
         public string $validUntil,
         public ?string $ended,
@@ -43,6 +45,7 @@ final readonly class OrderRowPresentation
             $statusLabel,
             $statusClass,
             self::executionProgressOf(ExecutionProgress::from($order->execution_progress), $order->quantity),
+            null,
             sprintf('%s %s', $order->limit_price, $order->currency),
             self::utc($order->valid_until),
             $order->ended_at === null ? null : self::utc($order->ended_at),
@@ -59,6 +62,7 @@ final readonly class OrderRowPresentation
             OrderStatus::AwaitingApproval => ['Awaiting approval', 'status-awaiting-approval'],
             OrderStatus::Approved => ['Approved', 'status-approved'],
             OrderStatus::RefusedByOperator => ['Refused by the operator', 'status-refused'],
+            OrderStatus::Submitting, OrderStatus::Open, OrderStatus::Filled => ['', ''],
         };
     }
 
@@ -69,6 +73,7 @@ final readonly class OrderRowPresentation
     {
         return match ($progress) {
             ExecutionProgress::None => sprintf('None, 0 of %d', $quantity),
+            ExecutionProgress::Complete => '',
         };
     }
 
