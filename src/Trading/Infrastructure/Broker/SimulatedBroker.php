@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Infrastructure\Broker;
 
 use Brick\Money\Currency;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
-use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
@@ -48,7 +48,7 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
 
     public function submitOrder(OrderSubmission $submission): BrokerOrderId
     {
-        throw new BrokerUnavailableException('The simulated broker does not accept orders yet.');
+        return new BrokerOrderId(Str::uuid()->toString());
     }
 
     /**

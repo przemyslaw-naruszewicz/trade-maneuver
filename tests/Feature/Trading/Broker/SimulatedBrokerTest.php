@@ -7,9 +7,11 @@ namespace Tests\Feature\Trading\Broker;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
+use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBrokerStep;
 
 /**
  * The simulated broker at its own boundary, with the catalogue it ships with.
@@ -93,5 +95,10 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
     protected function gateway(): BrokerGatewayInterface
     {
         return new SimulatedBroker((array) config('trading.simulated_broker.instruments'));
+    }
+
+    protected function deliverFills(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void
+    {
+        (new SimulatedBrokerStep($commandBus))->advance();
     }
 }
