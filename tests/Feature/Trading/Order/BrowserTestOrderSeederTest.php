@@ -82,7 +82,7 @@ final class BrowserTestOrderSeederTest extends TestCase
     {
         $this->seed(BrowserTestOrderSeeder::class);
 
-        $approved = OrderOverviewReadModel::otherNonTerminal()->sole();
+        $approved = OrderOverviewReadModel::otherNonTerminal()->where('status', 'approved')->sole();
         $this->assertSame('DEMO_A', $approved->instrument_symbol);
         $this->assertSame('approved', $approved->status);
         $this->assertSame('11.05', $approved->limit_price);
@@ -110,7 +110,7 @@ final class BrowserTestOrderSeederTest extends TestCase
     {
         $this->seed(BrowserTestOrderSeeder::class);
 
-        $filled = OrderOverviewReadModel::terminal()->firstOrFail();
+        $filled = OrderOverviewReadModel::terminal()->where('status', 'filled')->sole();
         $this->assertSame('DEMO_A', $filled->instrument_symbol);
         $this->assertSame('filled', $filled->status);
         $this->assertSame('10.38', $filled->limit_price);
@@ -123,7 +123,7 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame('200.00', $filled->order_amount);
         $this->assertSame(['OrderFilled', 19], array_values((array) DB::table('trading_trade_signals')->where('id', $filled->trade_signal_id)->first(['outcome', 'outcome_executed_quantity'])));
         $this->assertSame(['filled', '10.38'], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$filled->id)->first(['status', 'fill_price'])));
-        $approved = OrderOverviewReadModel::otherNonTerminal()->sole();
+        $approved = OrderOverviewReadModel::otherNonTerminal()->where('status', 'approved')->sole();
         $this->assertSame(['DEMO_A', 'approved', '11.05'], [$approved->instrument_symbol, $approved->status, $approved->limit_price]);
     }
 
