@@ -124,7 +124,7 @@ final class Order
         // A status without an arm here fails PHPStan, so a new status states whether it has an end time.
         $hasEndTime = match ($state->status) {
             OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting, OrderStatus::Open => false,
-            OrderStatus::RefusedByOperator => true,
+            OrderStatus::RefusedByOperator, OrderStatus::Filled => true,
         };
         if ($hasEndTime !== ($state->endedAt !== null)) {
             throw new InvalidOrderStateException(sprintf(
@@ -297,6 +297,11 @@ final class Order
         $this->status = OrderStatus::Open;
         $this->brokerOrderId = $brokerOrderId;
         $recorder->record(new OrderAccepted($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $acceptedAt));
+    }
+
+    public function recordFill(ExecutedQuantity $executedQuantity, DateTimeImmutable $filledAt, DomainEventRecorderInterface $recorder): bool
+    {
+        return false;
     }
 
     /**
