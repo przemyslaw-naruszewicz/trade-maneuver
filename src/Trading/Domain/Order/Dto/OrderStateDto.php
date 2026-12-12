@@ -10,6 +10,8 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettin
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
@@ -21,7 +23,10 @@ final readonly class OrderStateDto
         public TradeSignalId $tradeSignalId,
         public InvestmentConfigurationId $investmentConfigurationId,
         public OrderStatus $status,
+        // The identity the broker gave the order when it accepted it; null before that.
+        public ?BrokerOrderId $brokerOrderId,
         public ExecutionProgress $executionProgress,
+        public ExecutedQuantity $executedQuantity,
         public OrderDirection $direction,
         public Instrument $instrument,
         public LimitPrice $limitPrice,

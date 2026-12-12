@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Illuminate\Support\Str;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationRef;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
@@ -122,6 +123,7 @@ final class TradeSignalRepository implements TradeSignalRepositoryInterface
         $model->outcome_occurred_at = $outcome?->occurredAt->format(self::TIME_FORMAT);
         $model->outcome_violations = $outcome?->violations === null ? null : self::violationsOf($outcome->violations);
         $model->outcome_reason = $outcome?->reason?->value;
+        $model->outcome_executed_quantity = $outcome?->executedQuantity?->units();
     }
 
     /**
@@ -169,10 +171,10 @@ final class TradeSignalRepository implements TradeSignalRepositoryInterface
         $id = new SignalOutcomeId($model->outcome_id);
         $occurredAt = new DateTimeImmutable((string) $model->outcome_occurred_at);
 
-        // Only signal rejections and declines are stored so far; from() refuses an outcome this mapping does not know yet.
         return match (SignalOutcomeType::from((string) $model->outcome)) {
             SignalOutcomeType::SignalRejected => SignalOutcome::rejection($id, self::contractViolationsOf($model), $occurredAt),
             SignalOutcomeType::SignalDeclined => SignalOutcome::decline($id, DeclineReason::from((string) $model->outcome_reason), $occurredAt),
+            SignalOutcomeType::OrderFilled => SignalOutcome::orderFilled($id, ExecutedQuantity::of((int) $model->outcome_executed_quantity), $occurredAt),
         };
     }
 

@@ -10,9 +10,11 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
+use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalOrderEnded;
 use TradeManeuver\Trading\Domain\TradeSignal\Exception\InvalidTradeSignalStateException;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
 
@@ -28,7 +30,7 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $tradeSignal = TradeSignalBuilder::received();
         $recorder = new TestDomainEventRecorder;
 
-        $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
+        $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, ExecutedQuantity::none(), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
 
         $outcome = $tradeSignal->outcome();
         $this->assertNotNull($outcome);
@@ -45,6 +47,30 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $this->assertSame(DeclineReason::RefusedByOperator, $events[0]->reason);
     }
 
+    public function test_a_filled_order_ends_its_trade_signal_with_an_order_fill_and_the_executed_quantity(): void
+    {
+        $tradeSignal = TradeSignalBuilder::received();
+        $recorder = new TestDomainEventRecorder;
+
+        $tradeSignal->endAfterOrder(OrderStatus::Filled, ExecutedQuantity::of(19), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
+
+        $outcome = $tradeSignal->outcome();
+        $this->assertNotNull($outcome);
+        $this->assertSame(SignalOutcomeType::OrderFilled, $outcome->type);
+        $this->assertSame(19, $outcome->executedQuantity?->units());
+        $this->assertNull($outcome->reason);
+        $this->assertNull($outcome->violations);
+        $this->assertSame(TradeSignalBuilder::OUTCOME_ID, $outcome->id->toString());
+        $this->assertEquals(new DateTimeImmutable(self::ENDED_AT), $outcome->occurredAt);
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(TradeSignalOrderEnded::class, $events[0]);
+        $this->assertSame(TradeSignalBuilder::ID, $events[0]->id->toString());
+        $this->assertSame('demo-analytics', $events[0]->source->toString());
+        $this->assertSame($outcome, $events[0]->outcome);
+        $this->assertSame(19, $events[0]->executedQuantity->units());
+    }
+
     /**
      * @return iterable<string, array{OrderStatus}>
      */
@@ -52,6 +78,8 @@ final class TradeSignalEndAfterOrderTest extends TestCase
     {
         yield 'awaiting approval' => [OrderStatus::AwaitingApproval];
         yield 'approved' => [OrderStatus::Approved];
+        yield 'submitting' => [OrderStatus::Submitting];
+        yield 'open' => [OrderStatus::Open];
     }
 
     #[DataProvider('statusesWithoutSignalOutcome')]
@@ -63,7 +91,7 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $this->expectException(InvalidTradeSignalStateException::class);
 
         try {
-            $tradeSignal->endAfterOrder($status, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
+            $tradeSignal->endAfterOrder($status, ExecutedQuantity::none(), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
         } finally {
             $this->assertNull($tradeSignal->outcome());
             $this->assertSame([], $recorder->events());
@@ -79,7 +107,7 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $this->expectException(InvalidTradeSignalStateException::class);
 
         try {
-            $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId('019a5a6e-0000-7000-8000-0000000000b2'), new DateTimeImmutable(self::ENDED_AT), $recorder);
+            $tradeSignal->endAfterOrder(OrderStatus::RefusedByOperator, ExecutedQuantity::none(), new SignalOutcomeId('019a5a6e-0000-7000-8000-0000000000b2'), new DateTimeImmutable(self::ENDED_AT), $recorder);
         } finally {
             $this->assertSame($outcome, $tradeSignal->outcome());
             $this->assertSame([], $recorder->events());

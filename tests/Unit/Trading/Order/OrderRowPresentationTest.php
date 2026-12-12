@@ -22,6 +22,9 @@ final class OrderRowPresentationTest extends TestCase
         yield 'awaiting approval' => ['awaiting_approval', 'Awaiting approval', 'status-awaiting-approval'];
         yield 'approved' => ['approved', 'Approved', 'status-approved'];
         yield 'refused by the operator' => ['refused_by_operator', 'Refused by the operator', 'status-refused'];
+        yield 'submitting' => ['submitting', 'Submitting', 'status-submitting'];
+        yield 'open' => ['open', 'Open', 'status-open'];
+        yield 'filled' => ['filled', 'Filled', 'status-filled'];
     }
 
     #[DataProvider('statuses')]
@@ -38,10 +41,20 @@ final class OrderRowPresentationTest extends TestCase
         $presentation = OrderRowPresentation::of($this->order(['ended_at' => '2026-11-09 12:05:00.25+01']));
 
         $this->assertSame('None, 0 of 18', $presentation->executionProgress);
+        $this->assertNull($presentation->meterFill, 'An order with no executed units has an empty meter.');
         $this->assertSame('11.05 EUR', $presentation->limitPrice);
         $this->assertSame('10 Nov, 17:00 UTC', $presentation->validUntil);
         $this->assertSame('9 Nov, 11:05 UTC', $presentation->ended);
         $this->assertSame('approved:none', $presentation->version);
+    }
+
+    public function test_a_filled_order_shows_its_complete_execution_progress_with_a_full_meter(): void
+    {
+        $presentation = OrderRowPresentation::of($this->order(['status' => 'filled', 'quantity' => 19, 'execution_progress' => 'complete', 'executed_quantity' => 19]));
+
+        $this->assertSame('Complete, 19 of 19', $presentation->executionProgress);
+        $this->assertSame('w-full', $presentation->meterFill);
+        $this->assertSame('filled:complete', $presentation->version);
     }
 
     public function test_an_order_that_has_not_ended_has_no_end_time(): void
@@ -63,6 +76,7 @@ final class OrderRowPresentationTest extends TestCase
             'quantity' => 18,
             'order_amount' => '200.00',
             'execution_progress' => 'none',
+            'executed_quantity' => 0,
             'instrument_symbol' => 'DEMO_A',
             'instrument_mic' => 'DEMO',
             'valid_until' => '2026-11-10 17:00:00+00',

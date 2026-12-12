@@ -16,6 +16,8 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceT
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Order;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
 
@@ -28,6 +30,14 @@ final class OrderBuilder
     public const string ID = '019a5a6e-0000-7000-8000-0000000000c1';
 
     public const string CREATED_AT = '2026-11-09T10:00:00.500000Z';
+
+    public const string APPROVED_AT = '2026-11-09T11:00:00Z';
+
+    public const string SUBMITTED_AT = '2026-11-09T11:00:01Z';
+
+    public const string ACCEPTED_AT = '2026-11-09T11:00:02Z';
+
+    public const string BROKER_ORDER_ID = 'DEMO-BROKER-ORDER-1';
 
     public static function settings(string $orderAmount = '1000.00', string $limitPriceTolerance = '2.00'): OrderSettings
     {
@@ -55,6 +65,47 @@ final class OrderBuilder
             $recorder,
         );
         assert($order instanceof Order);
+
+        return $order;
+    }
+
+    /**
+     * The order awaiting approval, approved at the new limit price 10.50 EUR, which gives the quantity 95.
+     */
+    public static function approved(string $id = self::ID): Order
+    {
+        $order = self::awaitingApproval($id);
+        $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::APPROVED_AT), new TestDomainEventRecorder);
+
+        return $order;
+    }
+
+    /**
+     * The approved order, whose submission has started.
+     */
+    public static function submitting(string $id = self::ID): Order
+    {
+        $order = self::approved($id);
+        $order->startSubmission(new DateTimeImmutable(self::SUBMITTED_AT), new TestDomainEventRecorder);
+
+        return $order;
+    }
+
+    /**
+     * The submitting order, accepted by the broker under the broker order identity of the builder.
+     */
+    public static function open(string $id = self::ID): Order
+    {
+        $order = self::submitting($id);
+        $order->accept(new BrokerOrderId(self::BROKER_ORDER_ID), new DateTimeImmutable(self::ACCEPTED_AT), new TestDomainEventRecorder);
+
+        return $order;
+    }
+
+    public static function refused(string $id = self::ID): Order
+    {
+        $order = self::awaitingApproval($id);
+        $order->refuse(new DateTimeImmutable(self::APPROVED_AT), new TestDomainEventRecorder);
 
         return $order;
     }

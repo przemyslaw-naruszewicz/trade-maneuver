@@ -40,7 +40,7 @@ final readonly class RecordSignalOutcomeCommandHandler
         }
 
         // The trade signal refuses an order status that is not terminal.
-        $tradeSignal->endAfterOrder($order->status(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now(), $this->recorder);
+        $tradeSignal->endAfterOrder($order->status(), $order->executedQuantity(), $this->tradeSignals->nextOutcomeIdentity(), $this->clock->now(), $this->recorder);
         $this->tradeSignals->save($tradeSignal);
     }
 }

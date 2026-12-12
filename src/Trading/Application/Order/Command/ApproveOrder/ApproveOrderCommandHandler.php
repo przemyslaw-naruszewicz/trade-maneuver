@@ -7,6 +7,7 @@ namespace TradeManeuver\Trading\Application\Order\Command\ApproveOrder;
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
+use TradeManeuver\Trading\Application\Port\OrderSubmissionQueueInterface;
 use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
@@ -20,8 +21,9 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 
 /**
- * Approves an order in the command's transaction with the handlers of its domain events. The end of signal validity is
- * a fact of the order's trade signal, which the approval reads but does not change.
+ * Approves an order in the command's transaction with the handlers of its domain events and with the queued
+ * submission of the order to the broker, which runs after the approval commits. The end of signal validity is a fact
+ * of the order's trade signal, which the approval reads but does not change.
  */
 final readonly class ApproveOrderCommandHandler
 {
@@ -29,6 +31,7 @@ final readonly class ApproveOrderCommandHandler
         private OrderRepositoryInterface $orders,
         private TradeSignalRepositoryInterface $tradeSignals,
         private DomainEventRecorderInterface $recorder,
+        private OrderSubmissionQueueInterface $orderSubmissionQueue,
         private ClockInterface $clock,
     ) {}
 
@@ -50,6 +53,7 @@ final readonly class ApproveOrderCommandHandler
             $validUntil = $this->tradeSignals->get($order->tradeSignalId())->validUntil();
             $order->approve($newLimitPrice, $validUntil, $this->clock->now(), $this->recorder);
             $this->orders->save($order);
+            $this->orderSubmissionQueue->enqueue($orderId);
         } catch (OrderNotAwaitingApprovalException|OrderChangedConcurrentlyException $decidedFirst) {
             throw OrderAlreadyDecidedException::forOrder($orderId, $decidedFirst);
         } catch (OrderDoesNotExistException $missing) {

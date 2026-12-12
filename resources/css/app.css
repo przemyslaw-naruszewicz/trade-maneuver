@@ -360,6 +360,10 @@
         @apply mt-2 block h-1 w-32 bg-line;
     }
 
+    .meter-fill {
+        @apply block h-full bg-ink;
+    }
+
     /* Notices */
     .notice {
         @apply flex flex-wrap items-center justify-between gap-4 border border-line-strong p-4 text-sm;
@@ -393,6 +397,18 @@
 
     .status-approved {
         --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23000' stroke-width='2'/%3E%3Ccircle cx='8' cy='8' r='2.5'/%3E%3C/svg%3E");
+    }
+
+    .status-submitting {
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23000' stroke-width='2'/%3E%3Cpath d='M8 3.5a4.5 4.5 0 0 1 0 9z'/%3E%3C/svg%3E");
+    }
+
+    .status-open {
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E");
+    }
+
+    .status-filled {
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8.5 6.5 13 14 3.5' fill='none' stroke='%23000' stroke-width='2.5'/%3E%3C/svg%3E");
     }
 
     .status-refused {

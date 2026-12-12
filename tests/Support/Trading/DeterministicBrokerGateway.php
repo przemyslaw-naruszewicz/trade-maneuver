@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace Tests\Support\Trading;
 
 use Brick\Money\Currency;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
- * The broker gateway that tests script: it knows only the instruments a test lists and fails the lookups a test asks
- * it to fail.
+ * The broker gateway that tests script: it knows only the instruments a test lists, fails the lookups and submissions
+ * a test asks it to fail, and reports a fill of the entire quantity for the orders of the instruments a test names.
  */
 final class DeterministicBrokerGateway implements BrokerGatewayInterface
 {
@@ -22,6 +27,17 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     private int $lookupsToTimeOut = 0;
 
     private int $lookups = 0;
+
+    /** @var list<OrderSubmission> */
+    private array $submissions = [];
+
+    /** @var array<string, array{brokerOrderId: BrokerOrderId, submission: OrderSubmission}> by client order identity */
+    private array $acceptedOrders = [];
+
+    private int $submissionsToTimeOut = 0;
+
+    /** @var array<string, true> by symbol */
+    private array $symbolsFilledCompletely = [];
 
     /** @var (callable(): void)|null */
     private $duringNextLookup = null;
@@ -71,6 +87,64 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
         }
 
         return $this->listings[self::keyOf($instrument->symbol(), $instrument->mic()->code())] ?? null;
+    }
+
+    public function timeOutNextSubmissions(int $count): void
+    {
+        $this->submissionsToTimeOut = $count;
+    }
+
+    /**
+     * Records every submission. A scripted timeout leaves the order unaccepted; otherwise the order is accepted once
+     * for its client order identity, with the broker order identity DEMO-BROKER-ORDER-1 for the first, and so on.
+     */
+    public function submitOrder(OrderSubmission $submission): BrokerOrderId
+    {
+        $this->submissions[] = $submission;
+        if ($this->submissionsToTimeOut > 0) {
+            $this->submissionsToTimeOut--;
+
+            throw new BrokerUnavailableException('The broker did not answer the submission in time.');
+        }
+        $clientOrderId = $submission->clientOrderId->toString();
+        $this->acceptedOrders[$clientOrderId] ??= [
+            'brokerOrderId' => new BrokerOrderId(sprintf('DEMO-BROKER-ORDER-%d', count($this->acceptedOrders) + 1)),
+            'submission' => $submission,
+        ];
+
+        return $this->acceptedOrders[$clientOrderId]['brokerOrderId'];
+    }
+
+    /**
+     * Fills every order for the instrument completely when the broker next reports its fills.
+     */
+    public function fillCompletely(string $symbol): void
+    {
+        $this->symbolsFilledCompletely[$symbol] = true;
+    }
+
+    /**
+     * Reports the fills of the orders it accepted through the command bus, as the broker does. Each call reports them
+     * again, as a broker that repeats a report does.
+     */
+    public function deliverFills(CommandBusInterface $commandBus): void
+    {
+        foreach ($this->acceptedOrders as $order) {
+            $submission = $order['submission'];
+            if (isset($this->symbolsFilledCompletely[$submission->instrument->symbol()])) {
+                $commandBus->dispatch(new RecordOrderFillCommand($submission->clientOrderId, ExecutedQuantity::of($submission->quantity->units())));
+            }
+        }
+    }
+
+    /**
+     * Every submission the gateway received, a repeated one included, in the order of receipt.
+     *
+     * @return list<OrderSubmission>
+     */
+    public function submissions(): array
+    {
+        return $this->submissions;
     }
 
     private static function keyOf(string $symbol, string $mic): string

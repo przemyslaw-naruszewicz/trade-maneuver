@@ -71,7 +71,7 @@ final class OrderDecisionConcurrencyTest extends TestCase
         $this->assertNull($order->ended_at);
         $this->assertSame(2, $order->version);
         $this->assertSame(['approved'], DB::table('trading_audit_records')->where('entity_id', OrderBuilder::ID)->where('action', '!=', 'created')->pluck('action')->all());
-        $this->assertSame(0, DB::table('jobs')->count(), 'The refusal was expected to queue no recording of a signal outcome.');
+        $this->assertSame(0, DB::table('jobs')->where('payload', 'like', '%RecordSignalOutcomeJob%')->count(), 'The refusal was expected to queue no recording of a signal outcome.');
     }
 
     private function startRefusingTheOrder(): InvokedProcess

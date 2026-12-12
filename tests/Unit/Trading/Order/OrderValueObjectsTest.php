@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Trading\Order;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
 
@@ -42,5 +44,28 @@ final class OrderValueObjectsTest extends TestCase
         $this->expectExceptionMessage('The order quantity must be at least one unit, not 0.');
 
         OrderQuantity::of(0);
+    }
+
+    public function test_a_broker_order_identity_keeps_the_text_the_broker_gave(): void
+    {
+        $this->assertSame('DEMO-BROKER-ORDER-1', (new BrokerOrderId('DEMO-BROKER-ORDER-1'))->toString());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function blankBrokerOrderIdentities(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'only spaces' => ['  '];
+    }
+
+    #[DataProvider('blankBrokerOrderIdentities')]
+    public function test_a_blank_broker_order_identity_is_refused(string $value): void
+    {
+        $this->expectException(InvalidOrderValueException::class);
+        $this->expectExceptionMessage('The broker order identity must not be empty.');
+
+        new BrokerOrderId($value);
     }
 }

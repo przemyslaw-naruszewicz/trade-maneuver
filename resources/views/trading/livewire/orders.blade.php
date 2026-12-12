@@ -127,7 +127,7 @@
                             <tr wire:key="{{ $order->id }}" data-change-key="{{ $order->id }}" data-change-version="{{ $order->version }}">
                                 <td class="font-medium">{{ $order->instrumentSymbol }}<span class="note block font-normal">{{ $order->instrumentMic }}</span></td>
                                 <td><span class="status {{ $order->statusClass }}">{{ $order->status }}</span></td>
-                                <td>{{ $order->executionProgress }}<span class="meter" aria-hidden="true"></span></td>
+                                <td>{{ $order->executionProgress }}<span class="meter" aria-hidden="true">@if ($order->meterFill !== null)<span class="meter-fill {{ $order->meterFill }}"></span>@endif</span></td>
                                 <td>{{ $order->limitPrice }}</td>
                                 <td>{{ $order->validUntil }}</td>
                                 {{-- The column of the mockup's cancel action, which order cancellation adds. --}}
@@ -155,7 +155,7 @@
                             <tr wire:key="{{ $order->id }}" data-change-key="{{ $order->id }}" data-change-version="{{ $order->version }}">
                                 <td class="font-medium">{{ $order->instrumentSymbol }}<span class="note block font-normal">{{ $order->instrumentMic }}</span></td>
                                 <td><span class="status {{ $order->statusClass }}">{{ $order->status }}</span></td>
-                                <td>{{ $order->executionProgress }}<span class="meter" aria-hidden="true"></span></td>
+                                <td>{{ $order->executionProgress }}<span class="meter" aria-hidden="true">@if ($order->meterFill !== null)<span class="meter-fill {{ $order->meterFill }}"></span>@endif</span></td>
                                 <td>{{ $order->limitPrice }}</td>
                                 <td>{{ $order->ended }}</td>
                             </tr>

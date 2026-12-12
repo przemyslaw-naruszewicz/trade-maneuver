@@ -29,10 +29,13 @@ return [
         'password' => (string) env('RABBITMQ_PASSWORD', ''),
     ],
     // The catalogue of the simulated broker: fictional instruments on the fictional exchange DEMO, which has the MIC
-    // format but is not a registered MIC. A symbol outside it is unknown to the simulated broker.
+    // format but is not a registered MIC. A symbol outside it is unknown to the simulated broker. The optional
+    // `behavior` scripts how an accepted order for the instrument fills; without one, the order stays open.
     'simulated_broker' => [
+        // How often the scheduler runs the simulated broker's step: 1, 2, 5, 10, 15, 20, 30, or 60 seconds.
+        'step_interval_seconds' => (int) env('TRADING_SIMULATED_BROKER_STEP_INTERVAL_SECONDS', 5),
         'instruments' => [
-            ['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true],
+            ['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'fill_completely'],
             ['symbol' => 'DEMO_B', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true],
             ['symbol' => 'DEMO_C', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true],
             ['symbol' => 'DEMO_G', 'exchange' => 'DEMO', 'quote_currency' => 'USD', 'available' => true],

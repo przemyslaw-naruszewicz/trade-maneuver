@@ -6,6 +6,7 @@ namespace Tests\Feature\Trading\Broker;
 
 use Tests\Support\Trading\DeterministicBrokerGateway;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
@@ -33,7 +34,14 @@ final class DeterministicBrokerGatewayTest extends BrokerGatewayContractTestCase
         $gateway = new DeterministicBrokerGateway;
         $gateway->listAvailable('DEMO_A', 'DEMO', 'EUR');
         $gateway->listUnavailable('DEMO_H', 'DEMO', 'EUR');
+        $gateway->fillCompletely('DEMO_A');
 
         return $gateway;
+    }
+
+    protected function deliverFills(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void
+    {
+        $this->assertInstanceOf(DeterministicBrokerGateway::class, $gateway);
+        $gateway->deliverFills($commandBus);
     }
 }

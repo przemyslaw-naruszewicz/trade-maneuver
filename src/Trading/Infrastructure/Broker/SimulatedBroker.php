@@ -5,27 +5,52 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Infrastructure\Broker;
 
 use Brick\Money\Currency;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
  * The simulated broker, the only broker Trade Maneuver uses. It knows only the fictional instruments of its catalogue,
- * `trading.simulated_broker.instruments`, holds no market prices, and reads nothing but that catalogue, so that it can
- * later move to a separate service. An invalid catalogue entry fails when the simulated broker is created.
+ * `trading.simulated_broker.instruments`, holds no market prices, and uses no market data. An invalid catalogue entry
+ * fails when the simulated broker is created.
+ *
+ * Its orders are in its own PostgreSQL tables, because the application, the queue worker, and the scheduler are
+ * separate processes that must see the same simulated broker. It writes them on a connection of its own, so they commit
+ * independently of Trading's transactions, as a remote system's writes would, and it reads no Trading table, so that
+ * it can later move to a separate service. {@see SimulatedBrokerStep} fills its orders and delivers the fills.
  */
 final readonly class SimulatedBroker implements BrokerGatewayInterface
 {
+    /** The database connection of the simulated broker, a copy of the default one. */
+    public const string CONNECTION = 'trading_simulated_broker';
+
+    private const string TIME_FORMAT = 'Y-m-d H:i:s.uP';
+
     /** @var array<string, array<string, InstrumentListing>> listings by symbol, then exchange */
     private array $listings;
+
+    /** @var array<string, array<string, SimulatedOrderBehavior>> scripted behaviors by symbol, then exchange */
+    private array $behaviors;
 
     /**
      * @param  array<mixed>  $catalogue
      */
-    public function __construct(array $catalogue)
-    {
+    public function __construct(
+        array $catalogue,
+        private ConnectionInterface $connection,
+        private ClockInterface $clock,
+    ) {
         $listings = [];
+        $behaviors = [];
         foreach ($catalogue as $entry) {
             $entry = is_array($entry) ? $entry : [];
             $quoteCurrency = Currency::of(self::stringOf($entry, 'quote_currency'));
@@ -33,14 +58,79 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
             if (! is_bool($available)) {
                 throw new InvalidArgumentException('Each entry in trading.simulated_broker.instruments needs a boolean "available".');
             }
-            $listings[self::stringOf($entry, 'symbol')][self::stringOf($entry, 'exchange')] = $available ? InstrumentListing::available($quoteCurrency) : InstrumentListing::unavailable($quoteCurrency);
+            $symbol = self::stringOf($entry, 'symbol');
+            $exchange = self::stringOf($entry, 'exchange');
+            $listings[$symbol][$exchange] = $available ? InstrumentListing::available($quoteCurrency) : InstrumentListing::unavailable($quoteCurrency);
+            $behavior = self::behaviorOf($entry);
+            if ($behavior !== null) {
+                $behaviors[$symbol][$exchange] = $behavior;
+            }
         }
         $this->listings = $listings;
+        $this->behaviors = $behaviors;
     }
 
     public function lookUpInstrument(Instrument $instrument): ?InstrumentListing
     {
         return $this->listings[$instrument->symbol()][$instrument->mic()->code()] ?? null;
+    }
+
+    /**
+     * Accepts the order as open, with the scripted behavior of its instrument; an instrument without one stays open. A
+     * repeated submission with the same client order identity creates no second simulated order and returns the broker
+     * order identity of the first.
+     *
+     * @throws BrokerUnavailableException when the simulated broker cannot record the order
+     */
+    public function submitOrder(OrderSubmission $submission): BrokerOrderId
+    {
+        $clientOrderId = $submission->clientOrderId->toString();
+        $instrument = $submission->instrument;
+        try {
+            $this->orders()->insertOrIgnore([
+                'broker_order_id' => Str::uuid7()->toString(),
+                'client_order_id' => $clientOrderId,
+                'brokerage_account' => $submission->brokerageAccount->identifier(),
+                'instrument_symbol' => $instrument->symbol(),
+                'instrument_exchange' => $instrument->mic()->code(),
+                'direction' => $submission->direction->value,
+                'quantity' => $submission->quantity->units(),
+                'limit_price' => $submission->limitPrice->amount(),
+                'currency' => $submission->limitPrice->currencyCode(),
+                'behavior' => ($this->behaviors[$instrument->symbol()][$instrument->mic()->code()] ?? null)?->value,
+                'status' => SimulatedBrokerStep::OPEN,
+                'accepted_at' => $this->clock->now()->format(self::TIME_FORMAT),
+            ]);
+            $brokerOrderId = $this->orders()->where('client_order_id', $clientOrderId)->value('broker_order_id');
+        } catch (QueryException $exception) {
+            throw new BrokerUnavailableException('The simulated broker could not record the order.', previous: $exception);
+        }
+
+        return new BrokerOrderId((string) $brokerOrderId);
+    }
+
+    private function orders(): Builder
+    {
+        return $this->connection->table('simulated_broker_orders');
+    }
+
+    /**
+     * @param  array<mixed>  $entry
+     */
+    private static function behaviorOf(array $entry): ?SimulatedOrderBehavior
+    {
+        if (! array_key_exists('behavior', $entry)) {
+            return null;
+        }
+        $behavior = is_string($entry['behavior']) ? SimulatedOrderBehavior::tryFrom($entry['behavior']) : null;
+        if ($behavior === null) {
+            throw new InvalidArgumentException(sprintf(
+                'The "behavior" of an entry in trading.simulated_broker.instruments must be one of: %s.',
+                implode(', ', array_column(SimulatedOrderBehavior::cases(), 'value')),
+            ));
+        }
+
+        return $behavior;
     }
 
     /**

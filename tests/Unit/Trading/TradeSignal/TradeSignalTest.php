@@ -13,6 +13,7 @@ use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\AnalyticsApplicationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationCurrency;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\DeclineReason;
 use TradeManeuver\Trading\Domain\TradeSignal\Enum\Direction;
@@ -159,7 +160,7 @@ final class TradeSignalTest extends TestCase
     {
         $rebuilt = TradeSignal::fromStoredState(new TradeSignalId(TradeSignalBuilder::ID), self::storedState(true, null));
 
-        $rebuilt->endAfterOrder(OrderStatus::RefusedByOperator, new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
+        $rebuilt->endAfterOrder(OrderStatus::RefusedByOperator, ExecutedQuantity::none(), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::EVALUATED_AT), $this->recorder);
 
         $events = $this->recorder->events();
         $this->assertCount(1, $events);
@@ -365,6 +366,7 @@ final class TradeSignalTest extends TestCase
                 null => null,
                 SignalOutcomeType::SignalDeclined => SignalOutcome::decline($outcomeId, DeclineReason::SignalExpired, $occurredAt),
                 SignalOutcomeType::SignalRejected => SignalOutcome::rejection($outcomeId, TradeSignalBuilder::violations(), $occurredAt),
+                SignalOutcomeType::OrderFilled => SignalOutcome::orderFilled($outcomeId, ExecutedQuantity::of(19), $occurredAt),
             },
         );
     }
