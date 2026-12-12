@@ -16,15 +16,23 @@ use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Dto\OrderStateDto;
+use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
+use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Order;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 
 final class OrderStateTest extends TestCase
 {
@@ -75,6 +83,13 @@ final class OrderStateTest extends TestCase
         yield 'created event' => [OrderCreated::class];
         yield 'approved event' => [OrderApproved::class];
         yield 'refused event' => [OrderRefused::class];
+        yield 'submission started event' => [OrderSubmissionStarted::class];
+        yield 'accepted event' => [OrderAccepted::class];
+        yield 'filled event' => [OrderFilled::class];
+        yield 'submission' => [OrderSubmission::class];
+        yield 'client order identity' => [ClientOrderId::class];
+        yield 'broker order identity' => [BrokerOrderId::class];
+        yield 'executed quantity' => [ExecutedQuantity::class];
         yield 'identity' => [OrderId::class];
         yield 'limit price' => [LimitPrice::class];
         yield 'quantity' => [OrderQuantity::class];
@@ -190,10 +205,94 @@ final class OrderStateTest extends TestCase
         Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedState($status, $endedAt));
     }
 
+    public function test_rebuilding_keeps_the_broker_order_identity_and_the_execution_progress_of_a_filled_order(): void
+    {
+        $filled = OrderBuilder::open();
+        $filled->recordFill(ExecutedQuantity::of(95), new DateTimeImmutable('2026-11-09T11:05:00Z'), new TestDomainEventRecorder);
+
+        $rebuilt = Order::fromStoredState($filled->id(), $filled->state());
+
+        $this->assertSame(OrderStatus::Filled, $rebuilt->state()->status);
+        $this->assertSame(OrderBuilder::BROKER_ORDER_ID, $rebuilt->state()->brokerOrderId?->toString());
+        $this->assertSame(ExecutionProgress::Complete, $rebuilt->state()->executionProgress);
+        $this->assertSame(95, $rebuilt->state()->executedQuantity->units());
+        $this->assertEquals($filled->state(), $rebuilt->state());
+    }
+
+    /**
+     * @return iterable<string, array{OrderStatus, ?string, ?string, ExecutionProgress, int}>
+     */
+    public static function storedExecutionStatesTheOrderProduces(): iterable
+    {
+        yield 'submitting without a broker order identity' => [OrderStatus::Submitting, null, null, ExecutionProgress::None, 0];
+        yield 'open with a broker order identity and no execution' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0];
+        yield 'filled with an end time, a broker order identity, and the entire quantity executed' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98];
+    }
+
+    #[DataProvider('storedExecutionStatesTheOrderProduces')]
+    public function test_a_stored_execution_state_the_order_produces_rebuilds(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity): void
+    {
+        $state = self::storedExecutionState($status, $endedAt, $brokerOrderId, $executionProgress, $executedQuantity);
+
+        $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), $state);
+
+        $this->assertEquals($state, $rebuilt->state());
+    }
+
+    public function test_an_open_order_rebuilt_from_stored_state_records_only_the_events_of_its_later_operations(): void
+    {
+        $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedExecutionState(OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0));
+        $recorder = new TestDomainEventRecorder;
+
+        $rebuilt->recordFill(ExecutedQuantity::of(98), new DateTimeImmutable('2026-11-09T11:05:00Z'), $recorder);
+
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(OrderFilled::class, $events[0]);
+    }
+
+    /**
+     * @return iterable<string, array{OrderStatus, ?string, ?string, ExecutionProgress, int, string}>
+     */
+    public static function storedExecutionStatesTheOrderNeverProduces(): iterable
+    {
+        $order = 'The stored order "'.OrderBuilder::ID.'"';
+        yield 'submitting with an end time' => [OrderStatus::Submitting, '2026-11-09T11:05:00Z', null, ExecutionProgress::None, 0, $order.' is submitting, so it must not have an end time.'];
+        yield 'open with an end time' => [OrderStatus::Open, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $order.' is open, so it must not have an end time.'];
+        yield 'filled without an end time' => [OrderStatus::Filled, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $order.' is filled, so it must have an end time.'];
+        yield 'submitting with a broker order identity' => [OrderStatus::Submitting, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $order.' is submitting, so it must not have a broker order identity.'];
+        yield 'approved with a broker order identity' => [OrderStatus::Approved, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $order.' is approved, so it must not have a broker order identity.'];
+        yield 'open without a broker order identity' => [OrderStatus::Open, null, null, ExecutionProgress::None, 0, $order.' is open, so it must have a broker order identity.'];
+        yield 'filled without a broker order identity' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', null, ExecutionProgress::Complete, 98, $order.' is filled, so it must have a broker order identity.'];
+        yield 'filled without complete execution progress' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $order.' is filled, so its execution progress must be complete.'];
+        yield 'open with complete execution progress' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $order.' is open, so its execution progress must be none.'];
+        yield 'refused by the operator with complete execution progress' => [OrderStatus::RefusedByOperator, '2026-11-09T11:00:00Z', null, ExecutionProgress::Complete, 98, $order.' is refused_by_operator, so its execution progress must be none.'];
+        yield 'complete execution progress with part of the quantity executed' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 97, $order.' has the execution progress complete, which does not match the executed quantity 97 of 98.'];
+        yield 'no execution progress with units executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 1, $order.' has the execution progress none, which does not match the executed quantity 1 of 98.'];
+    }
+
+    #[DataProvider('storedExecutionStatesTheOrderNeverProduces')]
+    public function test_a_stored_execution_state_the_order_never_produces_is_refused(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity, string $message): void
+    {
+        $this->expectException(InvalidOrderStateException::class);
+        $this->expectExceptionMessage($message);
+
+        Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedExecutionState($status, $endedAt, $brokerOrderId, $executionProgress, $executedQuantity));
+    }
+
     /**
      * The state of the order awaiting approval from the builder, with another status and end time.
      */
     private static function storedState(OrderStatus $status, ?string $endedAt): OrderStateDto
+    {
+        return self::storedExecutionState($status, $endedAt, null, ExecutionProgress::None, 0);
+    }
+
+    /**
+     * The state of the order awaiting approval from the builder, whose quantity is 98, with another status, end
+     * time, broker order identity, and execution progress.
+     */
+    private static function storedExecutionState(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity): OrderStateDto
     {
         $state = OrderBuilder::awaitingApproval()->state();
 
@@ -201,9 +300,9 @@ final class OrderStateTest extends TestCase
             $state->tradeSignalId,
             $state->investmentConfigurationId,
             $status,
-            $state->brokerOrderId,
-            $state->executionProgress,
-            $state->executedQuantity,
+            $brokerOrderId === null ? null : new BrokerOrderId($brokerOrderId),
+            $executionProgress,
+            ExecutedQuantity::of($executedQuantity),
             $state->direction,
             $state->instrument,
             $state->limitPrice,
