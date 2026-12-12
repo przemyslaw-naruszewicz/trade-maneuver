@@ -7,12 +7,16 @@ namespace Tests\Feature\Trading\Order;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
+use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\SubmitOrderJob;
 
 /**
@@ -55,5 +59,29 @@ final class OrderSubmissionTest extends TestCase
         $this->assertStringContainsString($orderId, $job['data']['command']);
         $this->assertSame('approved', DB::table('trading_orders')->value('status'));
         $this->assertSame([], $this->brokerGateway->submissions());
+    }
+
+    public function test_an_uncertain_submission_result_leaves_the_order_submitting_and_it_is_never_submitted_again(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->approveOrderOf('DEMO_A');
+        $this->brokerGateway->timeOutNextSubmissions(1);
+        $log = Log::spy();
+
+        $this->submitOrder($orderId);
+        $this->submitOrder($orderId);
+
+        $this->assertSame('submitting', DB::table('trading_orders')->value('status'));
+        $this->assertNull(DB::table('trading_orders')->value('broker_order_id'));
+        $this->assertCount(1, $this->brokerGateway->submissions(), 'The fake was expected to record one submit call.');
+        $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The broker did not confirm the submission of an order, so its outcome is uncertain. The order stays submitting and is not submitted again.'
+            && $context['orderId'] === $orderId
+            && $context['clientOrderId'] === 'tm-'.$orderId
+            && $context['exception'] instanceof BrokerUnavailableException)->once();
+    }
+
+    private function submitOrder(string $orderId): void
+    {
+        $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
     }
 }
