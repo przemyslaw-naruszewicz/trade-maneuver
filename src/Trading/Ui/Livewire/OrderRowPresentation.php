@@ -25,8 +25,9 @@ final readonly class OrderRowPresentation
         public string $status,
         public string $statusClass,
         public string $executionProgress,
-        // The width class of the execution progress meter's fill, or null for an empty meter.
-        public ?string $meterFill,
+        // The width of the execution progress meter's fill, the executed share of the quantity in whole percent, or null
+        // for an empty meter.
+        public ?string $meterFillWidth,
         public string $limitPrice,
         public string $validUntil,
         public ?string $ended,
@@ -46,11 +47,11 @@ final readonly class OrderRowPresentation
             $statusLabel,
             $statusClass,
             self::executionProgressOf($progress, $order->executed_quantity, $order->quantity),
-            self::meterFillOf($progress),
+            self::meterFillWidthOf($progress, $order->executed_quantity, $order->quantity),
             sprintf('%s %s', $order->limit_price, $order->currency),
             self::utc($order->valid_until),
             $order->ended_at === null ? null : self::utc($order->ended_at),
-            sprintf('%s:%s', $order->status, $order->execution_progress),
+            sprintf('%s:%s:%d', $order->status, $order->execution_progress, $order->executed_quantity),
         );
     }
 
@@ -66,29 +67,34 @@ final readonly class OrderRowPresentation
             OrderStatus::Submitting => ['Submitting', 'status-submitting'],
             OrderStatus::Open => ['Open', 'status-open'],
             OrderStatus::Filled => ['Filled', 'status-filled'],
+            OrderStatus::Rejected => ['Rejected', 'status-rejected'],
         };
     }
 
     /**
-     * The progress and the executed quantity of the order's quantity. Partial fills add partial progress.
+     * The progress and the executed quantity of the order's quantity.
      */
     private static function executionProgressOf(ExecutionProgress $progress, int $executedQuantity, int $quantity): string
     {
-        return match ($progress) {
-            ExecutionProgress::None => sprintf('None, %d of %d', $executedQuantity, $quantity),
-            ExecutionProgress::Complete => sprintf('Complete, %d of %d', $executedQuantity, $quantity),
+        $label = match ($progress) {
+            ExecutionProgress::None => 'None',
+            ExecutionProgress::Partial => 'Partial',
+            ExecutionProgress::Complete => 'Complete',
         };
+
+        return sprintf('%s, %d of %d', $label, $executedQuantity, $quantity);
     }
 
     /**
-     * The meter fills with the executed share of the quantity.
+     * The meter fills with the executed share of the quantity, rounded half up to whole percent in integers.
      */
-    private static function meterFillOf(ExecutionProgress $progress): ?string
+    private static function meterFillWidthOf(ExecutionProgress $progress, int $executedQuantity, int $quantity): ?string
     {
-        return match ($progress) {
-            ExecutionProgress::None => null,
-            ExecutionProgress::Complete => 'w-full',
-        };
+        if ($progress === ExecutionProgress::None) {
+            return null;
+        }
+
+        return sprintf('%d%%', intdiv(200 * $executedQuantity + $quantity, 2 * $quantity));
     }
 
     private static function utc(string $time): string
