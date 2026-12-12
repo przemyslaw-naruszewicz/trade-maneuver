@@ -32,8 +32,9 @@ abstract class BrokerGatewayContractTestCase extends TestCase
 
     /**
      * A broker gateway that lists DEMO_A as available and DEMO_H as unavailable, both quoted in EUR, knows no other
-     * instrument on the exchange DEMO apart from those it scripts, fills every order for DEMO_A completely, and rejects
-     * every order for DEMO_D.
+     * instrument on the exchange DEMO apart from those it scripts, fills every order for DEMO_A completely, fills
+     * every order for DEMO_B in parts, 12 units at its first report and 4 more at its second, and rejects every order
+     * for DEMO_D.
      */
     abstract protected function gateway(): BrokerGatewayInterface;
 
@@ -107,6 +108,23 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         }
     }
 
+    public function test_the_partial_fills_of_an_accepted_order_are_delivered_as_commands_with_the_executed_quantity_so_far(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 28));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+
+        $this->deliverFills($gateway, $commandBus);
+        $this->assertEquals([new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12))], $commandBus->commands);
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertEquals([
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12)),
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(16)),
+        ], $commandBus->commands);
+    }
+
     public function test_the_lookup_of_an_available_instrument_returns_its_availability_and_quote_currency(): void
     {
         $listing = $this->gateway()->lookUpInstrument(new Instrument('DEMO_A', new Mic('DEMO')));
@@ -135,14 +153,14 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $this->assertNull($this->gateway()->lookUpInstrument(new Instrument('DEMO_A', new Mic('DEM0'))));
     }
 
-    protected static function submissionOf(string $orderId, string $symbol = 'DEMO_A'): OrderSubmission
+    protected static function submissionOf(string $orderId, string $symbol = 'DEMO_A', int $quantity = 19): OrderSubmission
     {
         return new OrderSubmission(
             ClientOrderId::of(new OrderId($orderId)),
             new BrokerageAccount('DEMO-ACCOUNT-1'),
             new Instrument($symbol, new Mic('DEMO')),
             OrderDirection::Buy,
-            OrderQuantity::of(19),
+            OrderQuantity::of($quantity),
             LimitPrice::of('10.38', 'EUR'),
         );
     }

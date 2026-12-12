@@ -126,6 +126,11 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     }
 
     /**
+     * Fills every order for the instrument in parts, one part each time the broker next reports its fills.
+     */
+    public function fillInParts(string $symbol, int ...$parts): void {}
+
+    /**
      * Rejects every order for the instrument with the reason given.
      */
     public function rejectOrders(string $symbol, string $reason = 'The broker rejects every order for the instrument.'): void
