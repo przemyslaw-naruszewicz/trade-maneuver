@@ -117,25 +117,46 @@ final class Order
     }
 
     /**
-     * Rebuilds a stored order without recording domain events. Only a terminal status has an end time.
+     * Rebuilds a stored order without recording domain events. Only a terminal status has an end time, only an order
+     * the broker accepted has a broker order identity, and only a filled order has complete execution progress, with
+     * its entire quantity executed.
      *
      * @throws InvalidOrderStateException when the stored state is one the order's behavior never produces
      */
     public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
-        // A status without an arm here fails PHPStan, so a new status states whether it has an end time.
-        $hasEndTime = match ($state->status) {
-            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting, OrderStatus::Open => false,
-            OrderStatus::RefusedByOperator, OrderStatus::Filled => true,
+        // A status without an arm in these matches fails PHPStan, so a new status states what it has.
+        [$hasEndTime, $hasBrokerOrderId, $executionProgress] = match ($state->status) {
+            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, ExecutionProgress::None],
+            OrderStatus::Open => [false, true, ExecutionProgress::None],
+            OrderStatus::RefusedByOperator => [true, false, ExecutionProgress::None],
+            OrderStatus::Filled => [true, true, ExecutionProgress::Complete],
         };
-        if ($hasEndTime !== ($state->endedAt !== null)) {
-            throw new InvalidOrderStateException(sprintf(
-                'The stored order "%s" is %s, so it must %shave an end time.',
-                $id->toString(),
-                $state->status->value,
-                $hasEndTime ? '' : 'not ',
-            ));
-        }
+        self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
+            'is %s, so it must %shave an end time.',
+            $state->status->value,
+            $hasEndTime ? '' : 'not ',
+        ));
+        self::ensureStored($hasBrokerOrderId === ($state->brokerOrderId !== null), $id, sprintf(
+            'is %s, so it must %shave a broker order identity.',
+            $state->status->value,
+            $hasBrokerOrderId ? '' : 'not ',
+        ));
+        self::ensureStored($executionProgress === $state->executionProgress, $id, sprintf(
+            'is %s, so its execution progress must be %s.',
+            $state->status->value,
+            $executionProgress->value,
+        ));
+        $executedUnits = match ($state->executionProgress) {
+            ExecutionProgress::None => 0,
+            ExecutionProgress::Complete => $state->quantity->units(),
+        };
+        self::ensureStored($executedUnits === $state->executedQuantity->units(), $id, sprintf(
+            'has the execution progress %s, which does not match the executed quantity %d of %d.',
+            $state->executionProgress->value,
+            $state->executedQuantity->units(),
+            $state->quantity->units(),
+        ));
 
         return new self(
             $id,
@@ -356,6 +377,16 @@ final class Order
         ));
 
         return true;
+    }
+
+    /**
+     * @throws InvalidOrderStateException
+     */
+    private static function ensureStored(bool $consistent, OrderId $id, string $inconsistency): void
+    {
+        if (! $consistent) {
+            throw new InvalidOrderStateException(sprintf('The stored order "%s" %s', $id->toString(), $inconsistency));
+        }
     }
 
     /**
