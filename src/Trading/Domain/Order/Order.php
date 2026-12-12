@@ -20,9 +20,13 @@ use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
@@ -37,7 +41,9 @@ final class Order
         private readonly TradeSignalId $tradeSignalId,
         private readonly InvestmentConfigurationId $investmentConfigurationId,
         private OrderStatus $status,
-        private readonly ExecutionProgress $executionProgress,
+        private ?BrokerOrderId $brokerOrderId,
+        private ExecutionProgress $executionProgress,
+        private ExecutedQuantity $executedQuantity,
         private readonly OrderDirection $direction,
         private readonly Instrument $instrument,
         private LimitPrice $limitPrice,
@@ -77,7 +83,9 @@ final class Order
             $tradeSignalId,
             $investmentConfigurationId,
             OrderStatus::AwaitingApproval,
+            null,
             ExecutionProgress::None,
+            ExecutedQuantity::none(),
             OrderDirection::Buy,
             $instrument,
             $limitPrice,
@@ -112,7 +120,7 @@ final class Order
     {
         // A status without an arm here fails PHPStan, so a new status states whether it has an end time.
         $hasEndTime = match ($state->status) {
-            OrderStatus::AwaitingApproval, OrderStatus::Approved => false,
+            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting, OrderStatus::Open => false,
             OrderStatus::RefusedByOperator => true,
         };
         if ($hasEndTime !== ($state->endedAt !== null)) {
@@ -129,7 +137,9 @@ final class Order
             $state->tradeSignalId,
             $state->investmentConfigurationId,
             $state->status,
+            $state->brokerOrderId,
             $state->executionProgress,
+            $state->executedQuantity,
             $state->direction,
             $state->instrument,
             $state->limitPrice,
@@ -167,7 +177,9 @@ final class Order
             $this->tradeSignalId,
             $this->investmentConfigurationId,
             $this->status,
+            $this->brokerOrderId,
             $this->executionProgress,
+            $this->executedQuantity,
             $this->direction,
             $this->instrument,
             $this->limitPrice,
@@ -234,6 +246,20 @@ final class Order
         $this->endedAt = $refusedAt;
         $recorder->record(new OrderRefused($this->id, $this->tradeSignalId, $this->limitPrice, $this->quantity, $refusedAt));
     }
+
+    public function startSubmission(DateTimeImmutable $startedAt, DomainEventRecorderInterface $recorder): OrderSubmission
+    {
+        return new OrderSubmission(
+            ClientOrderId::of($this->id),
+            $this->settings->brokerageAccount,
+            $this->instrument,
+            $this->direction,
+            $this->quantity,
+            $this->limitPrice,
+        );
+    }
+
+    public function accept(BrokerOrderId $brokerOrderId, DateTimeImmutable $acceptedAt, DomainEventRecorderInterface $recorder): void {}
 
     /**
      * @throws OrderNotAwaitingApprovalException

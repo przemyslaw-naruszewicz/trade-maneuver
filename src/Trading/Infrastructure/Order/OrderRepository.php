@@ -22,6 +22,7 @@ use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistException;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
@@ -93,7 +94,9 @@ final class OrderRepository implements OrderRepositoryInterface
                 new TradeSignalId($model->trade_signal_id),
                 new InvestmentConfigurationId($model->investment_configuration_id),
                 OrderStatus::from($model->status),
+                null,
                 ExecutionProgress::from($model->execution_progress),
+                ExecutedQuantity::none(),
                 OrderDirection::from($model->direction),
                 new Instrument($model->instrument_symbol, new Mic($model->instrument_mic)),
                 LimitPrice::of($model->limit_price, $model->currency),
