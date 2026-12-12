@@ -6,6 +6,7 @@ namespace Tests\Feature\Trading\Broker;
 
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Trading\CapturingCommandBus;
@@ -160,6 +161,24 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->deliverFills($gateway, $commandBus);
 
         $this->assertCount(1, $commandBus->commands, 'The fill was expected to be delivered once.');
+    }
+
+    public function test_a_fill_whose_delivery_failed_is_delivered_by_the_next_step(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        $commandBus = new CapturingCommandBus;
+        $commandBus->failNextCommands(1);
+        $log = Log::spy();
+
+        $this->deliverFills($gateway, $commandBus);
+        $this->assertSame([], $commandBus->commands);
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertEquals([new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(19))], $commandBus->commands);
+        $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The simulated broker could not deliver a fill. The next step delivers it again.'
+            && $context['clientOrderId'] === 'tm-'.self::FIRST_ORDER_ID
+            && $context['exception']->getMessage() === CapturingCommandBus::FAILURE)->once();
     }
 
     protected function gateway(): BrokerGatewayInterface
