@@ -16,6 +16,7 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
@@ -24,7 +25,6 @@ use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderTransitionException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
-use TradeManeuver\Trading\Domain\Order\Exception\PartialFillNotSupportedException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
@@ -120,19 +120,19 @@ final class Order
 
     /**
      * Rebuilds a stored order without recording domain events. Only a terminal status has an end time, only an order
-     * the broker accepted has a broker order identity, and only a filled order has complete execution progress, with
-     * its entire quantity executed.
+     * the broker accepted has a broker order identity, only an open order has partial execution progress, and only a
+     * filled order has complete execution progress. The execution progress matches the executed quantity.
      *
      * @throws InvalidOrderStateException when the stored state is one the order's behavior never produces
      */
     public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
-        // A status without an arm in these matches fails PHPStan, so a new status states what it has.
-        [$hasEndTime, $hasBrokerOrderId, $executionProgress] = match ($state->status) {
-            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, ExecutionProgress::None],
-            OrderStatus::Open => [false, true, ExecutionProgress::None],
-            OrderStatus::Filled => [true, true, ExecutionProgress::Complete],
-            OrderStatus::RefusedByOperator, OrderStatus::Rejected => [true, false, ExecutionProgress::None],
+        // A status without an arm in this match fails PHPStan, so a new status states what it has.
+        [$hasEndTime, $hasBrokerOrderId, $executionProgresses] = match ($state->status) {
+            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, [ExecutionProgress::None]],
+            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial]],
+            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete]],
+            OrderStatus::RefusedByOperator, OrderStatus::Rejected => [true, false, [ExecutionProgress::None]],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it must %shave an end time.',
@@ -144,20 +144,21 @@ final class Order
             $state->status->value,
             $hasBrokerOrderId ? '' : 'not ',
         ));
-        self::ensureStored($executionProgress === $state->executionProgress, $id, sprintf(
+        self::ensureStored(in_array($state->executionProgress, $executionProgresses, true), $id, sprintf(
             'is %s, so its execution progress must be %s.',
             $state->status->value,
-            $executionProgress->value,
+            implode(' or ', array_column($executionProgresses, 'value')),
         ));
-        $executedUnits = match ($state->executionProgress) {
-            ExecutionProgress::None => 0,
-            ExecutionProgress::Partial => $state->executedQuantity->units(),
-            ExecutionProgress::Complete => $state->quantity->units(),
-        };
-        self::ensureStored($executedUnits === $state->executedQuantity->units(), $id, sprintf(
+        $executedUnits = $state->executedQuantity->units();
+        self::ensureStored($executedUnits <= $state->quantity->units(), $id, sprintf(
+            'has the executed quantity %d, which exceeds its quantity %d.',
+            $executedUnits,
+            $state->quantity->units(),
+        ));
+        self::ensureStored(ExecutionProgress::of($executedUnits, $state->quantity->units()) === $state->executionProgress, $id, sprintf(
             'has the execution progress %s, which does not match the executed quantity %d of %d.',
             $state->executionProgress->value,
-            $state->executedQuantity->units(),
+            $executedUnits,
             $state->quantity->units(),
         ));
 
@@ -355,15 +356,15 @@ final class Order
 
     /**
      * Records the executed quantity that the broker reports for an open order after a fill, counted from the start of
-     * its execution. A report of no more than the executed quantity already recorded, such as a fill reported again,
-     * changes nothing. A fill of the entire quantity completes the execution progress, ends the order as filled, and
-     * records `OrderFilled`.
+     * its execution. A report of no more than the executed quantity already recorded, such as a fill reported again or
+     * reported after a later one, changes nothing. A fill of part of the quantity makes the execution progress partial,
+     * keeps the order open, and records `OrderPartlyFilled`. A fill of the entire quantity completes the execution
+     * progress, ends the order as filled, and records `OrderFilled`.
      *
      * @return bool whether the report changed the order
      *
      * @throws InvalidOrderValueException when the executed quantity exceeds the order quantity
      * @throws InvalidOrderTransitionException when the order is not open
-     * @throws PartialFillNotSupportedException when part of the quantity stays unexecuted
      */
     public function recordFill(ExecutedQuantity $executedQuantity, DateTimeImmutable $filledAt, DomainEventRecorderInterface $recorder): bool
     {
@@ -388,17 +389,20 @@ final class Order
                 $this->status->value,
             ));
         }
-        if ($units < $this->quantity->units()) {
-            return false;
-            throw new PartialFillNotSupportedException(sprintf(
-                'The broker reported %d of the %d units of the order "%s" as executed, and only a complete fill is processed.',
-                $units,
-                $this->quantity->units(),
-                $this->id->toString(),
-            ));
-        }
         $this->executedQuantity = $executedQuantity;
-        $this->executionProgress = ExecutionProgress::Complete;
+        $this->executionProgress = ExecutionProgress::of($units, $this->quantity->units());
+        if ($this->executionProgress === ExecutionProgress::Partial) {
+            $recorder->record(new OrderPartlyFilled(
+                $this->id,
+                $this->tradeSignalId,
+                ClientOrderId::of($this->id),
+                $this->brokerOrderId,
+                $executedQuantity,
+                $filledAt,
+            ));
+
+            return true;
+        }
         $this->status = OrderStatus::Filled;
         $this->endedAt = $filledAt;
         $recorder->record(new OrderFilled(
@@ -411,6 +415,14 @@ final class Order
         ));
 
         return true;
+    }
+
+    /**
+     * Whether the order reached a terminal status.
+     */
+    public function hasEnded(): bool
+    {
+        return $this->endedAt !== null;
     }
 
     /**

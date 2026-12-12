@@ -301,6 +301,7 @@ final class OrderStateTest extends TestCase
         yield 'filled with partial execution progress' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 12, $order.' is filled, so its execution progress must be complete.'];
         yield 'rejected with partial execution progress' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::Partial, 12, $order.' is rejected, so its execution progress must be none.'];
         yield 'open with complete execution progress and the entire quantity executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $order.' is open, so its execution progress must be none or partial.'];
+        yield 'more than the quantity executed' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 99, $order.' has the executed quantity 99, which exceeds its quantity 98.'];
         yield 'no execution progress with units executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 1, $order.' has the execution progress none, which does not match the executed quantity 1 of 98.'];
     }
 
