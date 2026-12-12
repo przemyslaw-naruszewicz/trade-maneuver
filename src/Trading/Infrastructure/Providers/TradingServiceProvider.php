@@ -17,6 +17,7 @@ use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 use PhpAmqpLib\Connection\AMQPConnectionConfig;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommandHandler;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\EditInvestmentConfiguration\EditInvestmentConfigurationCommand;
@@ -98,6 +99,7 @@ use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInt
 use TradeManeuver\Trading\Infrastructure\AnalyticsApplication\ConfiguredAnalyticsApplicationRegistry;
 use TradeManeuver\Trading\Infrastructure\Audit\PostgresAuditTrail;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
+use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBrokerStep;
 use TradeManeuver\Trading\Infrastructure\InvestmentConfiguration\InvestmentConfigurationRepository;
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
 use TradeManeuver\Trading\Infrastructure\Messaging\Inbox\PostgresInbox;
@@ -245,12 +247,21 @@ final class TradingServiceProvider extends ServiceProvider
             fn ($app): TradeSignalEvaluationStore => new TradeSignalEvaluationStore($app->make(ConnectionInterface::class)),
         );
         // The simulated broker is the only broker outside tests, so nothing chooses between adapters.
+        $this->registerSimulatedBrokerConnection();
         $this->app->bind(
             BrokerGatewayInterface::class,
             fn ($app): SimulatedBroker => new SimulatedBroker(
                 (array) $app->make('config')->get('trading.simulated_broker.instruments', []),
+                $app->make('db')->connection(SimulatedBroker::CONNECTION),
+                $app->make(ClockInterface::class),
             ),
         );
+        $this->app->bind(SimulatedBrokerStep::class, fn ($app): SimulatedBrokerStep => new SimulatedBrokerStep(
+            $app->make('db')->connection(SimulatedBroker::CONNECTION),
+            $app->make(CommandBusInterface::class),
+            $app->make(ClockInterface::class),
+            $app->make(LoggerInterface::class),
+        ));
         $this->app->bind(AMQPConnectionConfig::class, function ($app): AMQPConnectionConfig {
             $config = $app->make('config');
             $connection = new AMQPConnectionConfig;
@@ -294,5 +305,18 @@ final class TradingServiceProvider extends ServiceProvider
                 EnrolOperatorTotpConsoleCommand::class,
             ]);
         }
+    }
+
+    /**
+     * The simulated broker writes on a connection of its own, a copy of the default one, so that its writes commit
+     * independently of Trading's transactions, as a remote system's would.
+     */
+    private function registerSimulatedBrokerConnection(): void
+    {
+        $config = $this->app->make('config');
+        $config->set(
+            'database.connections.'.SimulatedBroker::CONNECTION,
+            $config->get('database.connections.'.$config->get('database.default')),
+        );
     }
 }
