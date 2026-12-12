@@ -33,8 +33,12 @@ use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\Res
 use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommand;
+use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommandHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
@@ -127,6 +131,8 @@ final class TradingServiceProvider extends ServiceProvider
         EditInvestmentConfigurationCommand::class => EditInvestmentConfigurationCommandHandler::class,
         ApproveOrderCommand::class => ApproveOrderCommandHandler::class,
         RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
+        StartOrderSubmissionCommand::class => StartOrderSubmissionCommandHandler::class,
+        RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
         EvaluateTradeSignalValidityAndDirectionCommand::class => EvaluateTradeSignalValidityAndDirectionCommandHandler::class,
