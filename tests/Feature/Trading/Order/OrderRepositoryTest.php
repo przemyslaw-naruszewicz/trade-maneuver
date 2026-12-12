@@ -15,11 +15,15 @@ use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentConfigurationRepositoryInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
+use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
 use TradeManeuver\Trading\Domain\Order\Exception\TradeSignalAlreadyHasAnOrderException;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistException;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\Repository\TradeSignalRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
@@ -51,6 +55,8 @@ final class OrderRepositoryTest extends TestCase
         $this->assertSame(InvestmentConfigurationBuilder::ID, $row->investment_configuration_id);
         $this->assertSame('awaiting_approval', $row->status);
         $this->assertSame('none', $row->execution_progress);
+        $this->assertSame(0, $row->executed_quantity);
+        $this->assertNull($row->broker_order_id);
         $this->assertSame('buy', $row->direction);
         $this->assertSame('DEMO_A', $row->instrument_symbol);
         $this->assertSame('DEMO', $row->instrument_mic);
@@ -61,6 +67,40 @@ final class OrderRepositoryTest extends TestCase
         $this->assertSame('EUR', $row->currency);
         $this->assertSame('DEMO-ACCOUNT-1', $row->brokerage_account);
         $this->assertSame('2026-11-09 10:00:00.5+00', $row->created_at);
+    }
+
+    public function test_saving_keeps_the_broker_order_identity_and_the_execution_progress_of_each_step_of_execution(): void
+    {
+        $repository = $this->app->make(OrderRepositoryInterface::class);
+        $this->app->make(TradeSignalRepositoryInterface::class)->add(TradeSignalBuilder::received(referencePrice: '10.00'));
+        $repository->add(OrderBuilder::awaitingApproval());
+        $recorder = new TestDomainEventRecorder;
+        $steps = [
+            'approved' => fn (Order $order) => $order->approve(LimitPrice::of('10.50', 'EUR'), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(OrderBuilder::APPROVED_AT), $recorder),
+            'submitting' => fn (Order $order) => $order->startSubmission(new DateTimeImmutable(OrderBuilder::SUBMITTED_AT), $recorder),
+            'open' => fn (Order $order) => $order->accept(new BrokerOrderId(OrderBuilder::BROKER_ORDER_ID), new DateTimeImmutable(OrderBuilder::ACCEPTED_AT), $recorder),
+            'filled' => fn (Order $order) => $order->recordFill(ExecutedQuantity::of(95), new DateTimeImmutable('2026-11-09T11:05:00.25Z'), $recorder),
+        ];
+
+        foreach ($steps as $status => $step) {
+            $order = $repository->get(new OrderId(OrderBuilder::ID));
+            $step($order);
+            $repository->save($order);
+
+            $this->assertEquals($order->state()->status, $repository->get($order->id())->state()->status);
+            $this->assertSame($status, DB::table('trading_orders')->value('status'));
+        }
+
+        $reloaded = $repository->get(new OrderId(OrderBuilder::ID))->state();
+        $this->assertSame(OrderBuilder::BROKER_ORDER_ID, $reloaded->brokerOrderId?->toString());
+        $this->assertSame(ExecutionProgress::Complete, $reloaded->executionProgress);
+        $this->assertSame(95, $reloaded->executedQuantity->units());
+        $row = DB::table('trading_orders')->sole();
+        $this->assertSame(OrderBuilder::BROKER_ORDER_ID, $row->broker_order_id);
+        $this->assertSame('complete', $row->execution_progress);
+        $this->assertSame(95, $row->executed_quantity);
+        $this->assertSame('2026-11-09 11:05:00.25+00', $row->ended_at);
+        $this->assertSame(5, $row->version);
     }
 
     public function test_amounts_keep_every_digit_through_persistence(): void

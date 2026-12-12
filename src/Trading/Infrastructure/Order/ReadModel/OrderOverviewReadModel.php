@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $quantity
  * @property string $order_amount
  * @property string $execution_progress
+ * @property int $executed_quantity
  * @property string $trade_signal_id
  * @property string|null $ended_at
  * @property string $instrument_symbol
