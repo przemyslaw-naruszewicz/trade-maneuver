@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Trading\Broker;
 
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
@@ -14,10 +15,13 @@ use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBrokerStep;
 
 /**
- * The simulated broker at its own boundary, with the catalogue it ships with.
+ * The simulated broker at its own boundary, with the catalogue it ships with. Its state is in PostgreSQL, written on a
+ * connection of its own, so the tests truncate the tables instead of wrapping them in a transaction.
  */
 final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
 {
+    use DatabaseTruncation;
+
     public function test_the_shipped_catalogue_holds_only_demo_symbols_on_the_exchange_demo(): void
     {
         $catalogue = config('trading.simulated_broker.instruments');
@@ -89,16 +93,39 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage($message);
 
-        new SimulatedBroker($catalogue);
+        $this->simulatedBrokerWith($catalogue);
+    }
+
+    public function test_a_new_instance_sees_the_orders_accepted_through_another_instance(): void
+    {
+        $first = $this->gateway();
+        $accepted = $first->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+
+        $second = $this->gateway();
+        $repeated = $second->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+
+        $this->assertNotSame($first, $second);
+        $this->assertSame($accepted->toString(), $repeated->toString());
     }
 
     protected function gateway(): BrokerGatewayInterface
     {
-        return new SimulatedBroker((array) config('trading.simulated_broker.instruments'));
+        return $this->app->make(BrokerGatewayInterface::class);
     }
 
     protected function deliverFills(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void
     {
-        (new SimulatedBrokerStep($commandBus))->advance();
+        $this->app->instance(CommandBusInterface::class, $commandBus);
+        $this->app->make(SimulatedBrokerStep::class)->advance();
+    }
+
+    /**
+     * @param  array<mixed>  $catalogue
+     */
+    private function simulatedBrokerWith(array $catalogue): BrokerGatewayInterface
+    {
+        config(['trading.simulated_broker.instruments' => $catalogue]);
+
+        return $this->app->make(BrokerGatewayInterface::class);
     }
 }
