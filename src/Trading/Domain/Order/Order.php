@@ -12,11 +12,14 @@ use TradeManeuver\Trading\Domain\Order\Dto\OrderStateDto;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
+use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderTransitionException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
@@ -247,10 +250,27 @@ final class Order
         $recorder->record(new OrderRefused($this->id, $this->tradeSignalId, $this->limitPrice, $this->quantity, $refusedAt));
     }
 
+    /**
+     * Records the intent to submit an approved order to the broker: the order is submitting until the broker's
+     * acceptance is recorded. It records `OrderSubmissionStarted` and returns what the broker receives.
+     *
+     * @throws InvalidOrderTransitionException when the order is not approved
+     */
     public function startSubmission(DateTimeImmutable $startedAt, DomainEventRecorderInterface $recorder): OrderSubmission
     {
+        if ($this->status !== OrderStatus::Approved) {
+            throw new InvalidOrderTransitionException(sprintf(
+                'Only an approved order can be submitted, and the order "%s" is %s.',
+                $this->id->toString(),
+                $this->status->value,
+            ));
+        }
+        $this->status = OrderStatus::Submitting;
+        $clientOrderId = ClientOrderId::of($this->id);
+        $recorder->record(new OrderSubmissionStarted($this->id, $this->tradeSignalId, $clientOrderId, $startedAt));
+
         return new OrderSubmission(
-            ClientOrderId::of($this->id),
+            $clientOrderId,
             $this->settings->brokerageAccount,
             $this->instrument,
             $this->direction,
@@ -259,7 +279,25 @@ final class Order
         );
     }
 
-    public function accept(BrokerOrderId $brokerOrderId, DateTimeImmutable $acceptedAt, DomainEventRecorderInterface $recorder): void {}
+    /**
+     * Records the broker's acceptance of a submitting order, which is then open at the broker under the broker order
+     * identity, and records `OrderAccepted`.
+     *
+     * @throws InvalidOrderTransitionException when the order is not submitting
+     */
+    public function accept(BrokerOrderId $brokerOrderId, DateTimeImmutable $acceptedAt, DomainEventRecorderInterface $recorder): void
+    {
+        if ($this->status !== OrderStatus::Submitting) {
+            throw new InvalidOrderTransitionException(sprintf(
+                'Only a submitting order can be accepted by the broker, and the order "%s" is %s.',
+                $this->id->toString(),
+                $this->status->value,
+            ));
+        }
+        $this->status = OrderStatus::Open;
+        $this->brokerOrderId = $brokerOrderId;
+        $recorder->record(new OrderAccepted($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $acceptedAt));
+    }
 
     /**
      * @throws OrderNotAwaitingApprovalException
