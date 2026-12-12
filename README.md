@@ -150,7 +150,15 @@ The first and the last command ask for the password without echo. The enrolment 
 
 ## Local order execution
 
-This run takes a trade signal all the way to its signal outcome, locally and against the simulated broker only. The simulated broker holds no market prices: it fills an order at its limit price, and the scripted behavior of the instrument in its catalogue, in `src/Trading/Infrastructure/Resources/config.php`, decides whether the order fills. Every order for `DEMO_A` is filled completely and ends with `OrderFilled`.
+This run takes a trade signal all the way to its signal outcome, locally and against the simulated broker only. The simulated broker holds no market prices: it fills an order at its limit price, and the scripted behavior of the instrument in its catalogue, in `src/Trading/Infrastructure/Resources/config.php`, decides whether the order fills. The same instrument always behaves the same way:
+
+| Symbol | Behavior at the simulated broker | Ending |
+| --- | --- | --- |
+| `DEMO_A` | Accepted, then filled completely | `OrderFilled` |
+| `DEMO_B` | Accepted; the step fills 12 units at its first run and 4 more at its second, and leaves at least one unit open | Stays open with partial execution progress |
+| `DEMO_D` | Rejected on submission | `OrderRejected` |
+
+The steps below use `DEMO_A`.
 
 1. Create the investment configuration of the [local trade signal flow](#local-trade-signal-flow) and the operator account of the [operator panel](#operator-panel).
 2. Publish a trade signal for `DEMO_A`:
@@ -166,6 +174,11 @@ This run takes a trade signal all the way to its signal outcome, locally and aga
    ```sh
    docker compose exec app php artisan demo-analytics:read-signal-outcomes
    ```
+
+To see the other endings, publish the trade signal with `--symbol=DEMO_D` or `--symbol=DEMO_B` in step 2 and approve its order:
+
+- For `DEMO_D`, the simulated broker rejects the order when the queue worker submits it. The orders screen lists the order under terminal orders as rejected, and `demo-analytics:read-signal-outcomes` shows `OrderRejected`, without an executed quantity.
+- For `DEMO_B`, the next two runs of the step fill 12 units and then 4 more, but never the whole quantity. The orders screen lists the order under non-terminal orders as open, with partial execution progress and the executed quantity. The order stays open and has no signal outcome yet.
 
 `TRADING_SIMULATED_BROKER_STEP_INTERVAL_SECONDS` sets the step's interval: 1, 2, 5, 10, 15, 20, 30, or 60 seconds. The simulated broker keeps its orders in its own PostgreSQL table, `simulated_broker_orders`, so they survive a restart.
 
