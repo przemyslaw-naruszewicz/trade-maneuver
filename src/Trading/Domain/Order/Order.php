@@ -131,9 +131,8 @@ final class Order
         [$hasEndTime, $hasBrokerOrderId, $executionProgress] = match ($state->status) {
             OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, ExecutionProgress::None],
             OrderStatus::Open => [false, true, ExecutionProgress::None],
-            OrderStatus::RefusedByOperator => [true, false, ExecutionProgress::None],
             OrderStatus::Filled => [true, true, ExecutionProgress::Complete],
-            OrderStatus::Rejected => [$state->endedAt !== null, $state->brokerOrderId !== null, $state->executionProgress],
+            OrderStatus::RefusedByOperator, OrderStatus::Rejected => [true, false, ExecutionProgress::None],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it must %shave an end time.',
