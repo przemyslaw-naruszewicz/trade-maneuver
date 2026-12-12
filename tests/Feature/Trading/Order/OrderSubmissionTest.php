@@ -186,6 +186,71 @@ final class OrderSubmissionTest extends TestCase
         $log->shouldHaveReceived('info', ['An order is filled.', [...$logChain, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1', 'executedQuantity' => 19]])->once();
     }
 
+    public function test_a_broker_rejection_ends_the_order_as_rejected_with_its_audit_record_and_queues_the_recording_of_its_signal_outcome(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $tradeSignalId = $this->tradeSignalIdOf($orderId);
+        $this->approveOrderOf('DEMO_A');
+        DB::table('jobs')->delete();
+        $this->brokerGateway->rejectOrders('DEMO_A', 'The limit price does not match the tick size of the instrument.');
+        $log = Log::spy();
+
+        $this->submitOrder($orderId);
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('rejected', $order->status);
+        $this->assertNull($order->broker_order_id);
+        $this->assertSame('2026-11-09 11:00:00+00', $order->ended_at);
+        $this->assertCount(1, $this->brokerGateway->submissions());
+        $this->assertSame(1, DB::table('jobs')->where('payload', 'like', '%RecordSignalOutcomeJob%')->count(), 'The rejection was expected to queue the recording of the signal outcome once.');
+        $audit = DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->where('action', 'rejected')->sole();
+        $this->assertSame('trade-maneuver', $audit->actor);
+        $values = ['tradeSignalId' => $tradeSignalId, 'clientOrderId' => 'tm-'.$orderId, 'reason' => 'The limit price does not match the tick size of the instrument.'];
+        $this->assertSame(self::sortedByKey($values), self::sortedByKey(json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR)));
+        $log->shouldHaveReceived('info', ['The broker rejected an order.', ['signalId' => $tradeSignalId, 'orderId' => $orderId, 'clientOrderId' => 'tm-'.$orderId, 'reason' => $values['reason']]])->once();
+    }
+
+    public function test_the_recording_step_ends_the_trade_signal_of_a_rejected_order_with_the_order_rejection(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $tradeSignalId = $this->tradeSignalIdOf($orderId);
+        $this->approveOrderOf('DEMO_A');
+        $this->brokerGateway->rejectOrders('DEMO_A');
+        $this->submitOrder($orderId);
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:00:05Z'));
+
+        $this->recordSignalOutcomeOf($orderId);
+
+        $tradeSignal = DB::table('trading_trade_signals')->where('id', $tradeSignalId)->sole();
+        $this->assertSame('OrderRejected', $tradeSignal->outcome);
+        $this->assertNull($tradeSignal->outcome_executed_quantity);
+        $message = DB::table('trading_outbox_messages')->sole();
+        $this->assertSame('demo-analytics', $message->recipient);
+        $this->assertEquals([
+            'id' => $tradeSignal->outcome_id,
+            'source' => 'trade-maneuver',
+            'type' => 'tm.signal-outcome.v1',
+            'time' => '2026-11-09T11:00:05.000000Z',
+            'signalId' => $tradeSignalId,
+            'outcome' => 'OrderRejected',
+        ], json_decode((string) $message->payload, true, 512, JSON_THROW_ON_ERROR));
+    }
+
+    public function test_the_logs_and_audit_records_of_a_partly_filled_order_carry_the_full_identifier_chain(): void
+    {
+        $orderId = $this->openOrderOf28Units();
+        $tradeSignalId = $this->tradeSignalIdOf($orderId);
+        $log = Log::spy();
+
+        $this->reportExecutedQuantity($orderId, 12);
+
+        $audit = DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->where('action', 'partly_filled')->sole();
+        $this->assertSame('trade-maneuver', $audit->actor);
+        $chain = ['tradeSignalId' => $tradeSignalId, 'clientOrderId' => 'tm-'.$orderId, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1'];
+        $this->assertSame(self::sortedByKey([...$chain, 'executedQuantity' => '12']), self::sortedByKey(json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR)));
+        $log->shouldHaveReceived('info', ['An order is partly filled.', ['signalId' => $tradeSignalId, 'orderId' => $orderId, 'clientOrderId' => 'tm-'.$orderId, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1', 'executedQuantity' => 12]])->once();
+    }
+
     public function test_the_recording_step_ends_the_trade_signal_of_a_filled_order_with_the_order_fill_once(): void
     {
         $orderId = $this->orderIdOf('DEMO_A');

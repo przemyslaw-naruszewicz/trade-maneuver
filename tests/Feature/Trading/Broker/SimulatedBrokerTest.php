@@ -13,6 +13,7 @@ use Tests\Support\Trading\CapturingCommandBus;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
@@ -113,6 +114,8 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $repeated = $second->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
 
         $this->assertNotSame($first, $second);
+        $this->assertInstanceOf(BrokerOrderId::class, $accepted);
+        $this->assertInstanceOf(BrokerOrderId::class, $repeated);
         $this->assertSame($accepted->toString(), $repeated->toString());
     }
 
@@ -124,6 +127,8 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
 
         $repeated = $this->gateway()->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
 
+        $this->assertInstanceOf(BrokerOrderId::class, $accepted);
+        $this->assertInstanceOf(BrokerOrderId::class, $repeated);
         $this->assertSame($accepted->toString(), $repeated->toString());
     }
 

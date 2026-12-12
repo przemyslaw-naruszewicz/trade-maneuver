@@ -11,6 +11,7 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAccount;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
@@ -50,6 +51,8 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $first = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
         $second = $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID));
 
+        $this->assertInstanceOf(BrokerOrderId::class, $first);
+        $this->assertInstanceOf(BrokerOrderId::class, $second);
         $this->assertNotSame('', $first->toString());
         $this->assertNotSame($first->toString(), $second->toString());
     }
@@ -61,6 +64,8 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $first = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
         $repeated = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
 
+        $this->assertInstanceOf(BrokerOrderId::class, $first);
+        $this->assertInstanceOf(BrokerOrderId::class, $repeated);
         $this->assertSame($first->toString(), $repeated->toString());
     }
 
