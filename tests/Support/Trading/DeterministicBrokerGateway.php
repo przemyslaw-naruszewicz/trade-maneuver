@@ -18,7 +18,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
  * The broker gateway that tests script: it knows only the instruments a test lists, fails the lookups and submissions
- * a test asks it to fail, and reports a fill of the entire quantity for the orders of the instruments a test names.
+ * a test asks it to fail, rejects the orders of the instruments a test names, and reports a fill of the entire quantity
+ * for the orders of the instruments a test names.
  */
 final class DeterministicBrokerGateway implements BrokerGatewayInterface
 {
@@ -39,6 +40,9 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
 
     /** @var array<string, true> by symbol */
     private array $symbolsFilledCompletely = [];
+
+    /** @var array<string, OrderRejection> by symbol */
+    private array $rejectionsBySymbol = [];
 
     /** @var (callable(): void)|null */
     private $duringNextLookup = null;
@@ -96,8 +100,9 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     }
 
     /**
-     * Records every submission. A scripted timeout leaves the order unaccepted; otherwise the order is accepted once
-     * for its client order identity, with the broker order identity DEMO-BROKER-ORDER-1 for the first, and so on.
+     * Records every submission. A scripted timeout leaves the order unaccepted, and an order for an instrument whose
+     * orders the test rejects is rejected; otherwise the order is accepted once for its client order identity, with the
+     * broker order identity DEMO-BROKER-ORDER-1 for the first, and so on.
      */
     public function submitOrder(OrderSubmission $submission): BrokerOrderId|OrderRejection
     {
@@ -106,6 +111,10 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
             $this->submissionsToTimeOut--;
 
             throw new BrokerUnavailableException('The broker did not answer the submission in time.');
+        }
+        $rejection = $this->rejectionsBySymbol[$submission->instrument->symbol()] ?? null;
+        if ($rejection !== null) {
+            return $rejection;
         }
         $clientOrderId = $submission->clientOrderId->toString();
         $this->acceptedOrders[$clientOrderId] ??= [
@@ -119,7 +128,10 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     /**
      * Rejects every order for the instrument with the reason given.
      */
-    public function rejectOrders(string $symbol, string $reason = 'The broker rejects every order for the instrument.'): void {}
+    public function rejectOrders(string $symbol, string $reason = 'The broker rejects every order for the instrument.'): void
+    {
+        $this->rejectionsBySymbol[$symbol] = new OrderRejection($reason);
+    }
 
     /**
      * Fills every order for the instrument completely when the broker next reports its fills.
