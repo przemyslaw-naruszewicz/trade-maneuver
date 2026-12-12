@@ -14,6 +14,7 @@ use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -82,7 +83,7 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
      *
      * @throws BrokerUnavailableException when the simulated broker cannot record the order
      */
-    public function submitOrder(OrderSubmission $submission): BrokerOrderId
+    public function submitOrder(OrderSubmission $submission): BrokerOrderId|OrderRejection
     {
         $clientOrderId = $submission->clientOrderId->toString();
         $instrument = $submission->instrument;

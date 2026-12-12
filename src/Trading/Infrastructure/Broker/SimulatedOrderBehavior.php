@@ -12,4 +12,6 @@ enum SimulatedOrderBehavior: string
 {
     /** Accepted, then completely filled at the order's limit price. */
     case FillCompletely = 'fill_completely';
+
+    case Reject = 'reject';
 }

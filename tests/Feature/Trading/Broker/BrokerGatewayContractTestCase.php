@@ -16,6 +16,7 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
@@ -31,7 +32,8 @@ abstract class BrokerGatewayContractTestCase extends TestCase
 
     /**
      * A broker gateway that lists DEMO_A as available and DEMO_H as unavailable, both quoted in EUR, knows no other
-     * instrument on the exchange DEMO, and fills every order for DEMO_A completely.
+     * instrument on the exchange DEMO apart from those it scripts, fills every order for DEMO_A completely, and rejects
+     * every order for DEMO_D.
      */
     abstract protected function gateway(): BrokerGatewayInterface;
 
@@ -59,6 +61,36 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $repeated = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
 
         $this->assertSame($first->toString(), $repeated->toString());
+    }
+
+    public function test_a_submitted_order_that_the_broker_refuses_is_rejected_with_a_reason(): void
+    {
+        $result = $this->gateway()->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D'));
+
+        $this->assertInstanceOf(OrderRejection::class, $result);
+        $this->assertNotSame('', trim($result->reason()));
+    }
+
+    public function test_a_repeated_submission_of_a_rejected_order_is_rejected_again(): void
+    {
+        $gateway = $this->gateway();
+
+        $first = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D'));
+        $repeated = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D'));
+
+        $this->assertInstanceOf(OrderRejection::class, $first);
+        $this->assertEquals($first, $repeated);
+    }
+
+    public function test_a_rejected_order_delivers_no_fill(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D'));
+        $commandBus = new CapturingCommandBus;
+
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertSame([], $commandBus->commands);
     }
 
     public function test_the_fill_of_an_accepted_order_is_delivered_as_a_command_with_its_client_order_identity_and_executed_quantity(): void

@@ -38,6 +38,7 @@ return [
             ['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'fill_completely'],
             ['symbol' => 'DEMO_B', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true],
             ['symbol' => 'DEMO_C', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true],
+            ['symbol' => 'DEMO_D', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'reject'],
             ['symbol' => 'DEMO_G', 'exchange' => 'DEMO', 'quote_currency' => 'USD', 'available' => true],
             ['symbol' => 'DEMO_H', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => false],
         ],

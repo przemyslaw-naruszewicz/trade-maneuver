@@ -11,6 +11,7 @@ use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -98,7 +99,7 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
      * Records every submission. A scripted timeout leaves the order unaccepted; otherwise the order is accepted once
      * for its client order identity, with the broker order identity DEMO-BROKER-ORDER-1 for the first, and so on.
      */
-    public function submitOrder(OrderSubmission $submission): BrokerOrderId
+    public function submitOrder(OrderSubmission $submission): BrokerOrderId|OrderRejection
     {
         $this->submissions[] = $submission;
         if ($this->submissionsToTimeOut > 0) {
@@ -114,6 +115,11 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
 
         return $this->acceptedOrders[$clientOrderId]['brokerOrderId'];
     }
+
+    /**
+     * Rejects every order for the instrument with the reason given.
+     */
+    public function rejectOrders(string $symbol, string $reason = 'The broker rejects every order for the instrument.'): void {}
 
     /**
      * Fills every order for the instrument completely when the broker next reports its fills.

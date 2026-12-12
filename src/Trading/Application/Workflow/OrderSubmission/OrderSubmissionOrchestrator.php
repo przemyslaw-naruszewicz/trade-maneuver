@@ -11,6 +11,7 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 
 /**
  * Submits an approved order to the broker, one command per step, each in its own transaction: the first commits the
@@ -44,6 +45,9 @@ final readonly class OrderSubmissionOrchestrator
                 'exception' => $uncertain,
             ]);
 
+            return;
+        }
+        if ($brokerOrderId instanceof OrderRejection) {
             return;
         }
         $this->commandBus->dispatch(new RecordOrderAcceptanceCommand($orderId, $brokerOrderId));
