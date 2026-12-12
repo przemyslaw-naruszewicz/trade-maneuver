@@ -17,6 +17,7 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
+use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
@@ -332,7 +333,25 @@ final class Order
         $recorder->record(new OrderAccepted($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $acceptedAt));
     }
 
-    public function reject(OrderRejection $rejection, DateTimeImmutable $rejectedAt, DomainEventRecorderInterface $recorder): void {}
+    /**
+     * Records the broker's refusal to accept a submitting order, which ends the order as rejected with no broker order
+     * identity, and records `OrderRejected`.
+     *
+     * @throws InvalidOrderTransitionException when the order is not submitting
+     */
+    public function reject(OrderRejection $rejection, DateTimeImmutable $rejectedAt, DomainEventRecorderInterface $recorder): void
+    {
+        if ($this->status !== OrderStatus::Submitting) {
+            throw new InvalidOrderTransitionException(sprintf(
+                'Only a submitting order can be rejected by the broker, and the order "%s" is %s.',
+                $this->id->toString(),
+                $this->status->value,
+            ));
+        }
+        $this->status = OrderStatus::Rejected;
+        $this->endedAt = $rejectedAt;
+        $recorder->record(new OrderRejected($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $rejection, $rejectedAt));
+    }
 
     /**
      * Records the executed quantity that the broker reports for an open order after a fill, counted from the start of
