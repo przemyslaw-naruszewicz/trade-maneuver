@@ -21,6 +21,7 @@ use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\RecordSignalOutcomeJob;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\SubmitOrderJob;
 use TradeManeuver\Trading\Infrastructure\Messaging\LaravelDomainEventBus;
 
@@ -149,9 +150,48 @@ final class OrderSubmissionTest extends TestCase
         $log->shouldHaveReceived('info', ['An order is filled.', [...$logChain, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1', 'executedQuantity' => 19]])->once();
     }
 
+    public function test_the_recording_step_ends_the_trade_signal_of_a_filled_order_with_the_order_fill_once(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $tradeSignalId = $this->tradeSignalIdOf($orderId);
+        $this->approveOrderOf('DEMO_A');
+        $this->submitOrder($orderId);
+        $this->brokerGateway->deliverFills($this->app->make(CommandBusInterface::class));
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:00:05Z'));
+        $log = Log::spy();
+
+        $this->recordSignalOutcomeOf($orderId);
+        $this->recordSignalOutcomeOf($orderId);
+
+        $tradeSignal = DB::table('trading_trade_signals')->where('id', $tradeSignalId)->sole();
+        $this->assertSame('OrderFilled', $tradeSignal->outcome);
+        $this->assertSame(19, $tradeSignal->outcome_executed_quantity);
+        $this->assertSame('2026-11-09 11:00:05+00', $tradeSignal->outcome_occurred_at);
+        $this->assertSame(1, DB::table('trading_outbox_messages')->count(), 'The signal outcome was expected in the outbox once.');
+        $message = DB::table('trading_outbox_messages')->sole();
+        $this->assertSame('demo-analytics', $message->recipient);
+        $this->assertSame([
+            'id' => $tradeSignal->outcome_id,
+            'source' => 'trade-maneuver',
+            'type' => 'tm.signal-outcome.v1',
+            'time' => '2026-11-09T11:00:05.000000Z',
+            'signalId' => $tradeSignalId,
+            'outcome' => 'OrderFilled',
+            'executedQuantity' => 19,
+        ], json_decode((string) $message->payload, true, 512, JSON_THROW_ON_ERROR));
+        $audit = DB::table('trading_audit_records')->where('entity_type', 'trade_signal')->where('entity_id', $tradeSignalId)->where('action', 'order_ended')->sole();
+        $this->assertEquals(['outcomeId' => $tradeSignal->outcome_id, 'outcome' => 'OrderFilled', 'executedQuantity' => '19'], json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR));
+        $log->shouldHaveReceived('info', ['The order of a trade signal ended, so the trade signal ended with its signal outcome.', ['signalId' => $tradeSignalId, 'outcomeId' => $tradeSignal->outcome_id, 'outcome' => 'OrderFilled', 'executedQuantity' => 19]])->once();
+    }
+
     private function submitOrder(string $orderId): void
     {
         $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
+    }
+
+    private function recordSignalOutcomeOf(string $orderId): void
+    {
+        (new RecordSignalOutcomeJob($orderId))->handle($this->app->make(CommandBusInterface::class));
     }
 
     private function tradeSignalIdOf(string $orderId): string
