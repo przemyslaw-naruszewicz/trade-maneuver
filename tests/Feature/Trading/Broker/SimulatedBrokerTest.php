@@ -131,7 +131,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
     {
         $gateway = $this->gateway();
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_A'));
-        $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_B'));
+        $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_C'));
         $commandBus = new CapturingCommandBus;
 
         $this->deliverFills($gateway, $commandBus);
@@ -194,7 +194,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
     public function test_a_catalogue_entry_with_an_unknown_behavior_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, reject.');
+        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, fill_partly, reject.');
 
         $this->simulatedBrokerWith([['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'DEMO_X']]);
     }

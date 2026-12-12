@@ -17,15 +17,22 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 /**
  * The scheduled step of the simulated broker. It advances the open simulated orders according to their scripted
  * behavior, filling them at their limit price, then delivers each fill not yet delivered through the command bus, as
- * any broker gateway adapter does. A fill is marked delivered only after its command succeeds, so a failed delivery is
- * repeated by the next step, and a repeated step does not deliver a fill again. Should a step stop between the command
- * and the mark, Trade Maneuver counts the fill delivered again only once.
+ * any broker gateway adapter does, with the order's executed quantity so far. The executed quantity is marked delivered
+ * only after its command succeeds, so a failed delivery is repeated by the next step, and a repeated step does not
+ * deliver a fill again. Should a step stop between the command and the mark, Trade Maneuver counts the fill delivered
+ * again only once.
  */
 final readonly class SimulatedBrokerStep
 {
     public const string OPEN = 'open';
 
     private const string FILLED = 'filled';
+
+    /**
+     * The executed quantity that an order scripted to fill partly reaches at each step: 12 units at the first step and
+     * 4 more at the second. Each fill leaves at least one unit open.
+     */
+    private const array PARTLY_FILLED_QUANTITIES = [12, 16];
 
     private const string TIME_FORMAT = 'Y-m-d H:i:s.uP';
 
@@ -39,6 +46,7 @@ final readonly class SimulatedBrokerStep
     public function advance(): void
     {
         $this->fillOrdersScriptedToFillCompletely();
+        $this->fillOrdersScriptedToFillPartly();
         $this->deliverFills();
     }
 
@@ -55,11 +63,45 @@ final readonly class SimulatedBrokerStep
             ]);
     }
 
+    private function fillOrdersScriptedToFillPartly(): void
+    {
+        $orders = $this->orders()
+            ->where('status', self::OPEN)
+            ->where('behavior', SimulatedOrderBehavior::FillPartly->value)
+            ->get(['broker_order_id', 'quantity', 'executed_quantity']);
+        /** @var object{broker_order_id: string, quantity: int, executed_quantity: int} $order */
+        foreach ($orders as $order) {
+            $executedQuantity = $this->nextPartlyFilledQuantity($order->executed_quantity, $order->quantity);
+            if ($executedQuantity === null) {
+                continue;
+            }
+            $this->orders()->where('broker_order_id', $order->broker_order_id)->where('executed_quantity', $order->executed_quantity)->update([
+                'executed_quantity' => $executedQuantity,
+                'fill_price' => $this->connection->raw('limit_price'),
+                'filled_at' => $this->now(),
+            ]);
+        }
+    }
+
+    /**
+     * The executed quantity that the next fill of a partly filling order reaches, or null when it fills no more.
+     */
+    private function nextPartlyFilledQuantity(int $executedQuantity, int $quantity): ?int
+    {
+        foreach (self::PARTLY_FILLED_QUANTITIES as $partlyFilledQuantity) {
+            $next = min($partlyFilledQuantity, $quantity - 1);
+            if ($next > $executedQuantity) {
+                return $next;
+            }
+        }
+
+        return null;
+    }
+
     private function deliverFills(): void
     {
         $fills = $this->orders()
-            ->where('status', self::FILLED)
-            ->whereNull('fill_delivered_at')
+            ->whereColumn('executed_quantity', '>', 'delivered_quantity')
             ->orderBy('filled_at')
             ->get(['broker_order_id', 'client_order_id', 'executed_quantity']);
         /** @var object{broker_order_id: string, client_order_id: string, executed_quantity: int} $fill */
@@ -77,7 +119,7 @@ final readonly class SimulatedBrokerStep
 
                 continue;
             }
-            $this->orders()->where('broker_order_id', $fill->broker_order_id)->update(['fill_delivered_at' => $this->now()]);
+            $this->orders()->where('broker_order_id', $fill->broker_order_id)->update(['delivered_quantity' => $fill->executed_quantity]);
         }
     }
 

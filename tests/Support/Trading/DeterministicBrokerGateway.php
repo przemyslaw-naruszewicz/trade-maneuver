@@ -18,8 +18,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
  * The broker gateway that tests script: it knows only the instruments a test lists, fails the lookups and submissions
- * a test asks it to fail, rejects the orders of the instruments a test names, and reports a fill of the entire quantity
- * for the orders of the instruments a test names.
+ * a test asks it to fail, rejects the orders of the instruments a test names, and reports the fills of the orders of
+ * the instruments a test names, completely or in parts.
  */
 final class DeterministicBrokerGateway implements BrokerGatewayInterface
 {
@@ -40,6 +40,12 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
 
     /** @var array<string, true> by symbol */
     private array $symbolsFilledCompletely = [];
+
+    /** @var array<string, list<int>> fill quantities by symbol */
+    private array $partsBySymbol = [];
+
+    /** @var array<string, int> by client order identity */
+    private array $reportsOfPartialFills = [];
 
     /** @var array<string, OrderRejection> by symbol */
     private array $rejectionsBySymbol = [];
@@ -128,7 +134,10 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     /**
      * Fills every order for the instrument in parts, one part each time the broker next reports its fills.
      */
-    public function fillInParts(string $symbol, int ...$parts): void {}
+    public function fillInParts(string $symbol, int ...$parts): void
+    {
+        $this->partsBySymbol[$symbol] = array_values($parts);
+    }
 
     /**
      * Rejects every order for the instrument with the reason given.
@@ -147,15 +156,23 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     }
 
     /**
-     * Reports the fills of the orders it accepted through the command bus, as the broker does. Each call reports them
-     * again, as a broker that repeats a report does.
+     * Reports the fills of the orders it accepted through the command bus, as the broker does, with each order's
+     * executed quantity so far. An order filled completely is reported again at each call, as a broker that repeats a
+     * report does. An order filled in parts is reported with one more part at each call, and with all of them once
+     * every part is reported.
      */
     public function deliverFills(CommandBusInterface $commandBus): void
     {
-        foreach ($this->acceptedOrders as $order) {
+        foreach ($this->acceptedOrders as $clientOrderId => $order) {
             $submission = $order['submission'];
-            if (isset($this->symbolsFilledCompletely[$submission->instrument->symbol()])) {
+            $symbol = $submission->instrument->symbol();
+            if (isset($this->symbolsFilledCompletely[$symbol])) {
                 $commandBus->dispatch(new RecordOrderFillCommand($submission->clientOrderId, ExecutedQuantity::of($submission->quantity->units())));
+            } elseif (isset($this->partsBySymbol[$symbol])) {
+                $parts = $this->partsBySymbol[$symbol];
+                $reported = min(($this->reportsOfPartialFills[$clientOrderId] ?? 0) + 1, count($parts));
+                $this->reportsOfPartialFills[$clientOrderId] = $reported;
+                $commandBus->dispatch(new RecordOrderFillCommand($submission->clientOrderId, ExecutedQuantity::of(array_sum(array_slice($parts, 0, $reported)))));
             }
         }
     }
