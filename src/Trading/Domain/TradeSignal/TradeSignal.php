@@ -13,6 +13,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentC
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Order;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\Dto\TradeSignalStateDto;
@@ -212,6 +213,7 @@ final class TradeSignal
      */
     public function endAfterOrder(
         OrderStatus $orderStatus,
+        ExecutedQuantity $executedQuantity,
         SignalOutcomeId $outcomeId,
         DateTimeImmutable $endedAt,
         DomainEventRecorderInterface $recorder,
@@ -220,6 +222,7 @@ final class TradeSignal
 
         match ($orderStatus) {
             OrderStatus::RefusedByOperator => $this->decline(DeclineReason::RefusedByOperator, $outcomeId, $endedAt, $recorder),
+            OrderStatus::Filled => null,
             default => throw new InvalidTradeSignalStateException(sprintf('An order that is %s gives its trade signal no signal outcome.', $orderStatus->value)),
         };
     }

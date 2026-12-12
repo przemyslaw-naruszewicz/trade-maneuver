@@ -197,6 +197,14 @@ final class Order
         return $this->limitPrice;
     }
 
+    /**
+     * The executed quantity that an order's ending reports with its signal outcome.
+     */
+    public function executedQuantity(): ExecutedQuantity
+    {
+        return $this->executedQuantity;
+    }
+
     public function state(): OrderStateDto
     {
         return new OrderStateDto(
