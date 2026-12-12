@@ -31,6 +31,7 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
@@ -131,6 +132,7 @@ final class Order
             OrderStatus::Open => [false, true, ExecutionProgress::None],
             OrderStatus::RefusedByOperator => [true, false, ExecutionProgress::None],
             OrderStatus::Filled => [true, true, ExecutionProgress::Complete],
+            OrderStatus::Rejected => [$state->endedAt !== null, $state->brokerOrderId !== null, $state->executionProgress],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it must %shave an end time.',
@@ -329,6 +331,8 @@ final class Order
         $this->brokerOrderId = $brokerOrderId;
         $recorder->record(new OrderAccepted($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $acceptedAt));
     }
+
+    public function reject(OrderRejection $rejection, DateTimeImmutable $rejectedAt, DomainEventRecorderInterface $recorder): void {}
 
     /**
      * Records the executed quantity that the broker reports for an open order after a fill, counted from the start of

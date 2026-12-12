@@ -19,6 +19,7 @@ use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\SignalOutcomeId;
 
 /**
@@ -98,6 +99,17 @@ final class OrderBuilder
     {
         $order = self::submitting($id);
         $order->accept(new BrokerOrderId(self::BROKER_ORDER_ID), new DateTimeImmutable(self::ACCEPTED_AT), new TestDomainEventRecorder);
+
+        return $order;
+    }
+
+    /**
+     * The submitting order, rejected by the broker.
+     */
+    public static function rejected(string $id = self::ID): Order
+    {
+        $order = self::submitting($id);
+        $order->reject(new OrderRejection('The simulated broker rejects every order for this instrument.'), new DateTimeImmutable(self::ACCEPTED_AT), new TestDomainEventRecorder);
 
         return $order;
     }
