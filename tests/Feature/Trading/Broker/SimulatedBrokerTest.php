@@ -8,8 +8,13 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\Trading\CapturingCommandBus;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
@@ -118,6 +123,31 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $repeated = $this->gateway()->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
 
         $this->assertSame($accepted->toString(), $repeated->toString());
+    }
+
+    public function test_the_shipped_catalogue_fills_an_order_for_demo_a_completely_at_its_limit_price_and_leaves_an_instrument_without_a_behavior_open(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_A'));
+        $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_B'));
+        $commandBus = new CapturingCommandBus;
+
+        $this->deliverFills($gateway, $commandBus);
+
+        $this->assertEquals([new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(19))], $commandBus->commands);
+        $orders = DB::table('simulated_broker_orders')->orderBy('client_order_id')->get(['client_order_id', 'status', 'executed_quantity', 'fill_price']);
+        $this->assertEquals([
+            (object) ['client_order_id' => 'tm-'.self::FIRST_ORDER_ID, 'status' => 'filled', 'executed_quantity' => 19, 'fill_price' => '10.38'],
+            (object) ['client_order_id' => 'tm-'.self::SECOND_ORDER_ID, 'status' => 'open', 'executed_quantity' => 0, 'fill_price' => null],
+        ], $orders->all());
+    }
+
+    public function test_a_catalogue_entry_with_an_unknown_behavior_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely.');
+
+        $this->simulatedBrokerWith([['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'DEMO_X']]);
     }
 
     protected function gateway(): BrokerGatewayInterface
