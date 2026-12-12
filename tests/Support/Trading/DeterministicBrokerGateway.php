@@ -6,7 +6,10 @@ namespace Tests\Support\Trading;
 
 use Brick\Money\Currency;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
@@ -71,6 +74,31 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
         }
 
         return $this->listings[self::keyOf($instrument->symbol(), $instrument->mic()->code())] ?? null;
+    }
+
+    public function submitOrder(OrderSubmission $submission): BrokerOrderId
+    {
+        throw new BrokerUnavailableException('The deterministic broker gateway does not accept orders yet.');
+    }
+
+    /**
+     * Fills every order for the instrument completely when the broker next reports its fills.
+     */
+    public function fillCompletely(string $symbol): void {}
+
+    /**
+     * Reports the fills of the orders it accepted through the command bus, as the broker does.
+     */
+    public function deliverFills(CommandBusInterface $commandBus): void {}
+
+    /**
+     * Every submission the gateway received, a repeated one included, in the order of receipt.
+     *
+     * @return list<OrderSubmission>
+     */
+    public function submissions(): array
+    {
+        return [];
     }
 
     private static function keyOf(string $symbol, string $mic): string

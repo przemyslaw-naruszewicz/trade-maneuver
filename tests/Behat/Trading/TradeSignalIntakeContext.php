@@ -71,6 +71,14 @@ final class TradeSignalIntakeContext implements Context
         return $this->application;
     }
 
+    /**
+     * The deterministic broker gateway of the scenario, for the other contexts of the Trading suite.
+     */
+    public function brokerGateway(): DeterministicBrokerGateway
+    {
+        return $this->brokerGateway;
+    }
+
     #[AfterScenario]
     public function shutdownApplication(): void
     {
