@@ -67,6 +67,7 @@ use TradeManeuver\Trading\Application\Port\PasswordHasherInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
 use TradeManeuver\Trading\Application\Port\TotpAuthenticatorInterface;
 use TradeManeuver\Trading\Application\Port\TradeSignalEvaluationQueueInterface;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\CheckTradeSignalInstrument\CheckTradeSignalInstrumentCommand;
 use TradeManeuver\Trading\Application\TradeSignal\Command\CheckTradeSignalInstrument\CheckTradeSignalInstrumentCommandHandler;
@@ -127,6 +128,7 @@ use TradeManeuver\Trading\Infrastructure\Operator\OperatorRepository;
 use TradeManeuver\Trading\Infrastructure\Order\OrderRepository;
 use TradeManeuver\Trading\Infrastructure\Persistence\LaravelTransactionManager;
 use TradeManeuver\Trading\Infrastructure\TradeSignal\TradeSignalRepository;
+use TradeManeuver\Trading\Infrastructure\TradingSession\StaticTradingSessionCalendar;
 use TradeManeuver\Trading\Infrastructure\Workflow\TradeSignalEvaluationStore;
 use TradeManeuver\Trading\Ui\ConsoleCommands\CreateInvestmentConfigurationCommand as CreateInvestmentConfigurationConsoleCommand;
 use TradeManeuver\Trading\Ui\ConsoleCommands\CreateOperatorCommand as CreateOperatorConsoleCommand;
@@ -273,6 +275,12 @@ final class TradingServiceProvider extends ServiceProvider
             $app->make(ClockInterface::class),
             $app->make(LoggerInterface::class),
         ));
+        $this->app->bind(
+            TradingSessionCalendarInterface::class,
+            fn ($app): StaticTradingSessionCalendar => new StaticTradingSessionCalendar(
+                (array) $app->make('config')->get('trading.trading_session_calendar.exchanges', []),
+            ),
+        );
         $this->app->bind(AMQPConnectionConfig::class, function ($app): AMQPConnectionConfig {
             $config = $app->make('config');
             $connection = new AMQPConnectionConfig;
