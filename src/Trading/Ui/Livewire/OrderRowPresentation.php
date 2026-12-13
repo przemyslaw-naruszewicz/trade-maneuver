@@ -24,6 +24,8 @@ final readonly class OrderRowPresentation
         public string $instrumentMic,
         public string $status,
         public string $statusClass,
+        // A note under the status, such as that an approved order waits for a trading session, or null.
+        public ?string $statusNote,
         public string $executionProgress,
         // The width of the execution progress meter's fill, the executed share of the quantity in whole percent, or null
         // for an empty meter.
@@ -35,7 +37,10 @@ final readonly class OrderRowPresentation
         public string $version,
     ) {}
 
-    public static function of(OrderOverviewReadModel $order): self
+    /**
+     * @param  bool  $waitingForTradingSession  whether the order is approved while its exchange has no open trading session
+     */
+    public static function of(OrderOverviewReadModel $order, bool $waitingForTradingSession = false): self
     {
         [$statusLabel, $statusClass] = self::statusOf(OrderStatus::from($order->status));
         $progress = ExecutionProgress::from($order->execution_progress);
@@ -46,6 +51,7 @@ final readonly class OrderRowPresentation
             $order->instrument_mic,
             $statusLabel,
             $statusClass,
+            $waitingForTradingSession ? 'Waiting for a trading session' : null,
             self::executionProgressOf($progress, $order->executed_quantity, $order->quantity),
             self::meterFillWidthOf($progress, $order->executed_quantity, $order->quantity),
             sprintf('%s %s', $order->limit_price, $order->currency),

@@ -191,10 +191,10 @@ final class BrowserTestOrderSeederTest extends TestCase
 
         $operator = OperatorModel::query()->where('email', BrowserTestOperatorSeeder::EMAIL)->firstOrFail();
         $screen = HTMLDocument::createFromString((string) $this->actingAs($operator)->get(route('panel.orders'))->assertOk()->getContent(), LIBXML_NOERROR);
-        $statusCells = [];
+        $statuses = [];
         foreach ($screen->querySelectorAll('#non-terminal-orders + * tbody td:nth-child(2)') as $cell) {
-            $statusCells[] = trim((string) preg_replace('/\s+/', ' ', (string) $cell->textContent));
+            $statuses[] = [$cell->querySelector('.status')?->textContent, $cell->querySelector('.note')?->textContent];
         }
-        $this->assertSame(['Open', 'Approved Waiting for a trading session'], $statusCells);
+        $this->assertSame([['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
     }
 }
