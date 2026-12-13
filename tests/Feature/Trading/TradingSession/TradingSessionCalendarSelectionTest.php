@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Trading\TradingSession;
 
+use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
-use TradeManeuver\Trading\Infrastructure\TradingSession\StaticTradingSessionCalendar;
+use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 
 /**
  * The configuration selects the trading session calendar adapter explicitly, and the container refuses any other
@@ -16,11 +17,15 @@ use TradeManeuver\Trading\Infrastructure\TradingSession\StaticTradingSessionCale
  */
 final class TradingSessionCalendarSelectionTest extends TestCase
 {
-    public function test_the_static_selection_gives_the_static_calendar(): void
+    public function test_the_static_selection_gives_the_calendar_of_the_static_configuration(): void
     {
         config(['trading.trading_session_calendar.adapter' => 'static']);
+        config(['trading.trading_session_calendar.exchanges.DEMO.closed_dates' => ['2026-11-10']]);
 
-        $this->assertInstanceOf(StaticTradingSessionCalendar::class, $this->app->make(TradingSessionCalendarInterface::class));
+        $calendar = $this->app->make(TradingSessionCalendarInterface::class);
+
+        $this->assertTrue($calendar->isOpen(new Mic('DEMO'), new DateTimeImmutable('2026-11-09T08:00:00Z')), 'DEMO opens at 09:00 in Warsaw.');
+        $this->assertFalse($calendar->isOpen(new Mic('DEMO'), new DateTimeImmutable('2026-11-10T08:00:00Z')), 'The configured closed date was expected.');
     }
 
     /**
