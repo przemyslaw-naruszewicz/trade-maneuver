@@ -140,7 +140,7 @@ final class Orders extends Component
         foreach (OrderOverviewReadModel::otherNonTerminal()->get() as $order) {
             $waitingForTradingSession = $order->status === OrderStatus::Approved->value
                 && ! $tradingSessionCalendar->isOpen(new Mic($order->instrument_mic), $now);
-            $otherNonTerminal[] = OrderRowPresentation::of($order, $waitingForTradingSession);
+            $otherNonTerminal[] = $waitingForTradingSession ? OrderRowPresentation::waitingForTradingSession($order) : OrderRowPresentation::of($order);
         }
         $terminalPage = OrderOverviewReadModel::terminal()->paginate(self::TERMINAL_ORDERS_PER_PAGE, pageName: self::TERMINAL_ORDERS_PAGE);
         $terminal = [];

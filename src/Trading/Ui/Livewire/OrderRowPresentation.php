@@ -37,10 +37,20 @@ final readonly class OrderRowPresentation
         public string $version,
     ) {}
 
+    public static function of(OrderOverviewReadModel $order): self
+    {
+        return self::withStatusNote($order, null);
+    }
+
     /**
-     * @param  bool  $waitingForTradingSession  whether the order is approved while its exchange has no open trading session
+     * An approved order whose exchange has no open trading session.
      */
-    public static function of(OrderOverviewReadModel $order, bool $waitingForTradingSession = false): self
+    public static function waitingForTradingSession(OrderOverviewReadModel $order): self
+    {
+        return self::withStatusNote($order, 'Waiting for a trading session');
+    }
+
+    private static function withStatusNote(OrderOverviewReadModel $order, ?string $statusNote): self
     {
         [$statusLabel, $statusClass] = self::statusOf(OrderStatus::from($order->status));
         $progress = ExecutionProgress::from($order->execution_progress);
@@ -51,7 +61,7 @@ final readonly class OrderRowPresentation
             $order->instrument_mic,
             $statusLabel,
             $statusClass,
-            $waitingForTradingSession ? 'Waiting for a trading session' : null,
+            $statusNote,
             self::executionProgressOf($progress, $order->executed_quantity, $order->quantity),
             self::meterFillWidthOf($progress, $order->executed_quantity, $order->quantity),
             sprintf('%s %s', $order->limit_price, $order->currency),

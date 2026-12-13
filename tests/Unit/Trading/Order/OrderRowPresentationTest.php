@@ -39,7 +39,7 @@ final class OrderRowPresentationTest extends TestCase
 
     public function test_an_order_waiting_for_a_trading_session_has_a_note_under_its_status(): void
     {
-        $this->assertSame('Waiting for a trading session', OrderRowPresentation::of($this->order(['status' => 'approved']), true)->statusNote);
+        $this->assertSame('Waiting for a trading session', OrderRowPresentation::waitingForTradingSession($this->order(['status' => 'approved']))->statusNote);
         $this->assertNull(OrderRowPresentation::of($this->order(['status' => 'approved']))->statusNote);
     }
 

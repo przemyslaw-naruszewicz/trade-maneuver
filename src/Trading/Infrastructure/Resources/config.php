@@ -20,14 +20,7 @@ foreach (explode(',', (string) env('TRADING_ANALYTICS_APPLICATIONS', '')) as $en
  * @return list<string>
  */
 $listOf = static function (string $name, string $default): array {
-    $entries = [];
-    foreach (explode(',', (string) env($name, $default)) as $entry) {
-        if (trim($entry) !== '') {
-            $entries[] = trim($entry);
-        }
-    }
-
-    return $entries;
+    return preg_split('/\s*,\s*/', trim((string) env($name, $default)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 };
 
 return [
