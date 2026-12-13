@@ -275,12 +275,7 @@ final class TradingServiceProvider extends ServiceProvider
             $app->make(ClockInterface::class),
             $app->make(LoggerInterface::class),
         ));
-        $this->app->bind(
-            TradingSessionCalendarInterface::class,
-            fn ($app): StaticTradingSessionCalendar => new StaticTradingSessionCalendar(
-                (array) $app->make('config')->get('trading.trading_session_calendar.exchanges', []),
-            ),
-        );
+        $this->app->bind(TradingSessionCalendarInterface::class, $this->selectedTradingSessionCalendar(...));
         $this->app->bind(AMQPConnectionConfig::class, function ($app): AMQPConnectionConfig {
             $config = $app->make('config');
             $connection = new AMQPConnectionConfig;
@@ -325,6 +320,24 @@ final class TradingServiceProvider extends ServiceProvider
                 EnrolOperatorTotpConsoleCommand::class,
             ]);
         }
+    }
+
+    /**
+     * The trading session calendar adapter that the configuration selects. Nothing else is chosen in its place, so a
+     * missing or unknown selection fails instead of using a calendar the deployment did not ask for.
+     */
+    private function selectedTradingSessionCalendar(): TradingSessionCalendarInterface
+    {
+        $config = $this->app->make('config');
+        $selection = $config->get('trading.trading_session_calendar.adapter');
+
+        return match ($selection) {
+            'static' => new StaticTradingSessionCalendar((array) $config->get('trading.trading_session_calendar.exchanges', [])),
+            default => throw new InvalidArgumentException(sprintf(
+                'TRADING_SESSION_CALENDAR must select the trading session calendar adapter "static", and it %s.',
+                $selection === null || $selection === '' ? 'is not set' : sprintf('is "%s"', is_scalar($selection) ? (string) $selection : get_debug_type($selection)),
+            )),
+        };
     }
 
     /**
