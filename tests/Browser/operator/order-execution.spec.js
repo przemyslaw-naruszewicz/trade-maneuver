@@ -60,3 +60,23 @@ for (const theme of ['light', 'dark']) {
         }
     });
 }
+
+// BrowserTestOrderSeeder approves the DEMO_A order of orders.html with the limit price 11.05 EUR for 18 units. The e2e
+// environment configures DEMO without trading days, so no trading session is open and the order waits for one.
+for (const theme of ['light', 'dark']) {
+    test(`the status badge with its note and the execution progress of the approved DEMO_A row match orders.html in the ${theme} theme`, async ({ page }) => {
+        await storeTheme(page, theme);
+        await page.goto('/orders');
+
+        const row = 'tr:has(.status-approved)';
+        const cell = (column) => page.locator(`${row} > td:nth-child(${column})`);
+        await expect(cell(1)).toHaveText('DEMO_ADEMO');
+        await expect(cell(2).locator('.status')).toHaveText('Approved');
+        await expect(cell(2).locator('.note')).toHaveText('Waiting for a trading session');
+        await expect(cell(3)).toHaveText('None, 0 of 18');
+        await expect(cell(4)).toHaveText('11.05 EUR');
+        for (const selector of [`${row} .status-approved`, `${row} > td:nth-child(2) > .note`, `${row} .meter`]) {
+            await expectToMatchMockup(page, 'orders.html', { theme, selector, pinned: true });
+        }
+    });
+}
