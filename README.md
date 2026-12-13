@@ -198,7 +198,7 @@ These variables in `.env` override the hours of `DEMO`:
 
 To see both an immediate submission and an order waiting for the next session in one local run:
 
-1. Set `TRADING_SESSION_DEMO_TRADING_DAYS=1,2,3,4,5,6,7`, so that today is a trading day, and set `TRADING_SESSION_DEMO_OPENS_AT` to a time about five minutes from now in `Europe/Warsaw`.
+1. Set `TRADING_SESSION_DEMO_TRADING_DAYS=1,2,3,4,5,6,7`, so that today is a trading day, and set `TRADING_SESSION_DEMO_OPENS_AT` to a time about five minutes from now in `Europe/Warsaw`. After 17:25, also set `TRADING_SESSION_DEMO_CLOSES_AT` to a later time, such as `23:59`, because the opening has to come before the closing.
 2. Run `docker compose restart queue scheduler`, so the worker and the scheduler read the new values.
 3. Publish a trade signal for `DEMO_A` and approve its order as in the steps above. The orders screen lists the order as approved, with the note "Waiting for a trading session", and the order is not submitted.
 4. Within a minute after the opening time, the scheduler submits the order, and the simulated broker fills it.
