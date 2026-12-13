@@ -6,6 +6,7 @@ namespace Tests\Feature\Trading\TradingSession;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
@@ -81,6 +82,45 @@ final class StaticTradingSessionCalendarTest extends TestCase
 
         $this->assertFalse($calendar->isOpen(new Mic('DEMO'), self::warsaw('2026-11-09 12:00:00')));
         $this->assertNull($calendar->nextOpening(new Mic('DEMO'), self::warsaw('2026-11-09 12:00:00')));
+    }
+
+    /**
+     * @return iterable<string, array{string, mixed, string}>
+     */
+    public static function invalidConfigurations(): iterable
+    {
+        yield 'no trading days' => ['trading_days', null, 'The trading session calendar of the exchange "DEMO" must list its trading days.'];
+        yield 'day 0' => ['trading_days', ['0'], 'The trading session calendar of the exchange "DEMO" has the trading day "0", which is not an ISO-8601 day number from 1 to 7.'];
+        yield 'day 8' => ['trading_days', ['1', '8'], 'The trading session calendar of the exchange "DEMO" has the trading day "8", which is not an ISO-8601 day number from 1 to 7.'];
+        yield 'a day name' => ['trading_days', ['mon'], 'The trading session calendar of the exchange "DEMO" has the trading day "mon", which is not an ISO-8601 day number from 1 to 7.'];
+        yield 'an opening time without minutes' => ['opens_at', '9', 'The trading session calendar of the exchange "DEMO" has the opens_at "9", which is not a time in the format HH:MM.'];
+        yield 'a closing time after 23:59' => ['closes_at', '24:00', 'The trading session calendar of the exchange "DEMO" has the closes_at "24:00", which is not a time in the format HH:MM.'];
+        yield 'a closing time before the opening time' => ['closes_at', '08:59', 'The trading session calendar of the exchange "DEMO" has an opening time that is not before its closing time.'];
+        yield 'a closing time equal to the opening time' => ['closes_at', '09:00', 'The trading session calendar of the exchange "DEMO" has an opening time that is not before its closing time.'];
+        yield 'an unknown time zone' => ['time_zone', 'Europe/Demo', 'The trading session calendar of the exchange "DEMO" has the time zone "Europe/Demo", which is not a known time zone.'];
+        yield 'no closed dates' => ['closed_dates', null, 'The trading session calendar of the exchange "DEMO" must list its closed dates.'];
+        yield 'a closed date that does not exist' => ['closed_dates', ['2026-02-30'], 'The trading session calendar of the exchange "DEMO" has the closed date "2026-02-30", which is not a date in the format YYYY-MM-DD.'];
+        yield 'a closed date in another format' => ['closed_dates', ['11/11/2026'], 'The trading session calendar of the exchange "DEMO" has the closed date "11/11/2026", which is not a date in the format YYYY-MM-DD.'];
+    }
+
+    #[DataProvider('invalidConfigurations')]
+    public function test_an_invalid_configuration_is_refused_with_a_clear_error(string $key, mixed $value, string $message): void
+    {
+        $exchanges = $this->demoConfiguration();
+        $exchanges['DEMO'][$key] = $value;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        new StaticTradingSessionCalendar($exchanges);
+    }
+
+    public function test_an_exchange_without_trading_hours_is_refused_with_a_clear_error(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The trading session calendar has no trading hours for the exchange "DEM0"; add them to trading.trading_session_calendar.exchanges.');
+
+        $this->calendar()->isOpen(new Mic('DEM0'), self::warsaw('2026-11-09 12:00:00'));
     }
 
     private function calendar(): StaticTradingSessionCalendar
