@@ -11,12 +11,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
+use Tests\Feature\Trading\Order\Support\ConcurrentSubmissionStartHandler;
 use Tests\Feature\Trading\Order\Support\FailingOrderAcceptedHandler;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\TestCase;
+use Throwable;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -24,6 +26,7 @@ use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
+use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
@@ -129,6 +132,31 @@ final class OrderSubmissionTest extends TestCase
         $this->assertSame(['DEMO_B', 'DEMO_A'], $submittedAtTheOpening, 'Each approved order was expected to be submitted, the one with the soonest end of signal validity first.');
         $this->assertSame(['DEMO_B', 'DEMO_A'], $this->submittedSymbols(), 'No order was expected to be submitted again.');
         $this->assertSame(['DEMO_A' => 'open', 'DEMO_B' => 'open', 'DEMO_C' => 'awaiting_approval'], DB::table('trading_orders')->orderBy('instrument_symbol')->pluck('status', 'instrument_symbol')->all());
+    }
+
+    public function test_when_another_run_starts_a_submission_at_the_same_time_the_time_event_still_submits_the_other_waiting_orders(): void
+    {
+        $this->addOrder('DEMO_B', '2026-11-10T15:00:00Z', '7.00');
+        $this->approveOrderOf('DEMO_A');
+        $this->approveOrderOf('DEMO_B');
+        ConcurrentSubmissionStartHandler::$orderId = $this->orderIdOf('DEMO_B');
+        $this->app->make(LaravelDomainEventBus::class)->listen(OrderSubmissionStarted::class, ConcurrentSubmissionStartHandler::class);
+        $log = Log::spy();
+
+        $failure = null;
+        try {
+            $this->submitWaitingOrders();
+        } catch (Throwable $thrown) {
+            $failure = $thrown;
+        } finally {
+            ConcurrentSubmissionStartHandler::$orderId = null;
+        }
+
+        $this->assertNull($failure, 'The time event was expected to leave the order to the other run and go on.');
+        $this->assertSame(['DEMO_A'], $this->submittedSymbols());
+        $this->assertSame(['DEMO_A' => 'open', 'DEMO_B' => 'approved'], DB::table('trading_orders')->orderBy('instrument_symbol')->pluck('status', 'instrument_symbol')->all());
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'Another run started the submission of the order at the same time, so this run leaves it to that one.'
+            && $context === ['orderId' => $this->orderIdOf('DEMO_B')])->once();
     }
 
     public function test_an_order_that_does_not_exist_is_not_submitted(): void
