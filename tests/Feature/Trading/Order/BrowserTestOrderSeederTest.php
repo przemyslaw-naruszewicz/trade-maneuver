@@ -82,7 +82,7 @@ final class BrowserTestOrderSeederTest extends TestCase
     {
         $this->seed(BrowserTestOrderSeeder::class);
 
-        $approved = OrderOverviewReadModel::otherNonTerminal()->sole();
+        $approved = OrderOverviewReadModel::otherNonTerminal()->where('status', 'approved')->sole();
         $this->assertSame('DEMO_A', $approved->instrument_symbol);
         $this->assertSame('approved', $approved->status);
         $this->assertSame('11.05', $approved->limit_price);
@@ -110,7 +110,7 @@ final class BrowserTestOrderSeederTest extends TestCase
     {
         $this->seed(BrowserTestOrderSeeder::class);
 
-        $filled = OrderOverviewReadModel::terminal()->firstOrFail();
+        $filled = OrderOverviewReadModel::terminal()->where('status', 'filled')->sole();
         $this->assertSame('DEMO_A', $filled->instrument_symbol);
         $this->assertSame('filled', $filled->status);
         $this->assertSame('10.38', $filled->limit_price);
@@ -123,7 +123,42 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame('200.00', $filled->order_amount);
         $this->assertSame(['OrderFilled', 19], array_values((array) DB::table('trading_trade_signals')->where('id', $filled->trade_signal_id)->first(['outcome', 'outcome_executed_quantity'])));
         $this->assertSame(['filled', '10.38'], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$filled->id)->first(['status', 'fill_price'])));
-        $approved = OrderOverviewReadModel::otherNonTerminal()->sole();
+        $approved = OrderOverviewReadModel::otherNonTerminal()->where('status', 'approved')->sole();
         $this->assertSame(['DEMO_A', 'approved', '11.05'], [$approved->instrument_symbol, $approved->status, $approved->limit_price]);
+    }
+
+    public function test_the_seeder_creates_the_rejected_demo_d_order_and_the_partly_filled_demo_b_order_of_the_orders_mockup_through_the_simulated_broker(): void
+    {
+        $this->seed(BrowserTestOrderSeeder::class);
+
+        $rejectedOrders = OrderOverviewReadModel::terminal()->where('status', 'rejected')->get();
+        $this->assertCount(1, $rejectedOrders, 'One rejected order was expected.');
+        $rejected = $rejectedOrders->firstOrFail();
+        $this->assertSame('DEMO_D', $rejected->instrument_symbol);
+        $this->assertSame('21.30', $rejected->limit_price);
+        $this->assertSame('EUR', $rejected->currency);
+        $this->assertSame(9, $rejected->quantity);
+        $this->assertSame('none', $rejected->execution_progress);
+        $this->assertSame(0, $rejected->executed_quantity);
+        $this->assertSame('2026-11-09 10:00:00+00', $rejected->ended_at);
+        $this->assertSame(['OrderRejected', null], array_values((array) DB::table('trading_trade_signals')->where('id', $rejected->trade_signal_id)->first(['outcome', 'outcome_executed_quantity'])));
+        $openOrders = OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->get();
+        $this->assertCount(1, $openOrders, 'One open order was expected.');
+        $partlyFilled = $openOrders->firstOrFail();
+        $this->assertSame('DEMO_B', $partlyFilled->instrument_symbol);
+        $this->assertSame('7.12', $partlyFilled->limit_price);
+        $this->assertSame('EUR', $partlyFilled->currency);
+        $this->assertSame(28, $partlyFilled->quantity);
+        $this->assertSame('partial', $partlyFilled->execution_progress);
+        $this->assertSame(12, $partlyFilled->executed_quantity);
+        $this->assertNull($partlyFilled->ended_at);
+        $this->assertNull(DB::table('trading_trade_signals')->where('id', $partlyFilled->trade_signal_id)->value('outcome'));
+        foreach ([$rejected, $partlyFilled] as $order) {
+            $this->assertSame('demo-analytics', $order->analytics_application);
+            $this->assertSame('200.00', $order->order_amount);
+        }
+        $simulatedOrders = DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders');
+        $this->assertSame(['rejected', 0], array_values((array) (clone $simulatedOrders)->where('client_order_id', 'tm-'.$rejected->id)->first(['status', 'executed_quantity'])));
+        $this->assertSame(['open', 12, '7.12'], array_values((array) (clone $simulatedOrders)->where('client_order_id', 'tm-'.$partlyFilled->id)->first(['status', 'executed_quantity', 'fill_price'])));
     }
 }

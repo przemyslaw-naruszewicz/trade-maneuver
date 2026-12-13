@@ -18,7 +18,8 @@ use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 
 /**
  * The submission of approved orders to the broker and their execution there, through the queued submission and the
- * fills that the deterministic broker gateway of TradeSignalIntakeContext reports through the command bus.
+ * fills that the deterministic broker gateway of TradeSignalIntakeContext reports through the command bus, completely
+ * or in parts, or its rejection of the orders it refuses.
  */
 final class OrderExecutionContext implements Context
 {
@@ -36,6 +37,18 @@ final class OrderExecutionContext implements Context
     public function theBrokerFillsEveryOrderCompletely(string $symbol): void
     {
         $this->intake->brokerGateway()->fillCompletely($symbol);
+    }
+
+    #[Given('the broker fills every order for the instrument :symbol in parts of :first and :second units')]
+    public function theBrokerFillsEveryOrderInParts(string $symbol, int $first, int $second): void
+    {
+        $this->intake->brokerGateway()->fillInParts($symbol, $first, $second);
+    }
+
+    #[Given('the broker rejects every order for the instrument :symbol')]
+    public function theBrokerRejectsEveryOrder(string $symbol): void
+    {
+        $this->intake->brokerGateway()->rejectOrders($symbol);
     }
 
     /**
@@ -79,16 +92,59 @@ final class OrderExecutionContext implements Context
         Assert::assertSame('DEMO-BROKER-ORDER-1', $order->broker_order_id);
     }
 
+    #[Then('the order of the trade signal :alias is open with partial execution progress and the executed quantity :executedQuantity of :quantity')]
+    public function theOrderIsPartlyFilled(string $alias, int $executedQuantity, int $quantity): void
+    {
+        $order = DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->sole();
+        Assert::assertSame('open', $order->status);
+        Assert::assertSame('partial', $order->execution_progress);
+        Assert::assertSame($executedQuantity, $order->executed_quantity);
+        Assert::assertSame($quantity, $order->quantity);
+        Assert::assertNull($order->ended_at);
+    }
+
+    #[Then('the order of the trade signal :alias is rejected')]
+    public function theOrderIsRejected(string $alias): void
+    {
+        $order = DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->sole();
+        Assert::assertSame('rejected', $order->status);
+        Assert::assertSame('none', $order->execution_progress);
+        Assert::assertSame(0, $order->executed_quantity);
+        Assert::assertSame('2026-11-09 11:00:00+00', $order->ended_at);
+        Assert::assertNull($order->broker_order_id);
+    }
+
+    #[Then('the trade signal :alias ends with one OrderRejected outcome')]
+    public function theTradeSignalEndsWithOneOrderRejectedOutcome(string $alias): void
+    {
+        $payload = $this->onlyOutcomeOf($alias);
+        Assert::assertSame('OrderRejected', $payload['outcome']);
+        Assert::assertArrayNotHasKey('executedQuantity', $payload);
+        Assert::assertArrayNotHasKey('reason', $payload);
+        Assert::assertArrayNotHasKey('violations', $payload);
+    }
+
     #[Then('the trade signal :alias ends with one OrderFilled outcome with the executed quantity :executedQuantity')]
     public function theTradeSignalEndsWithOneOrderFilledOutcome(string $alias, int $executedQuantity): void
     {
-        $payloads = DB::table('trading_outbox_messages')->whereRaw("payload->>'signalId' = ?", [TradeSignalMessageBuilder::idFor($alias)])->pluck('payload');
-        Assert::assertCount(1, $payloads, 'Expected exactly one signal outcome in the outbox.');
-        $payload = json_decode((string) $payloads[0], true, 512, JSON_THROW_ON_ERROR);
-        Assert::assertSame('tm.signal-outcome.v1', $payload['type']);
+        $payload = $this->onlyOutcomeOf($alias);
         Assert::assertSame('OrderFilled', $payload['outcome']);
         Assert::assertSame($executedQuantity, $payload['executedQuantity']);
         Assert::assertArrayNotHasKey('reason', $payload);
         Assert::assertArrayNotHasKey('violations', $payload);
+    }
+
+    /**
+     * @return array<string, mixed> the payload of the only signal outcome of the trade signal in the outbox
+     */
+    private function onlyOutcomeOf(string $alias): array
+    {
+        $payloads = DB::table('trading_outbox_messages')->whereRaw("payload->>'signalId' = ?", [TradeSignalMessageBuilder::idFor($alias)])->pluck('payload');
+        Assert::assertCount(1, $payloads, 'Expected exactly one signal outcome in the outbox.');
+        $payload = json_decode((string) $payloads[0], true, 512, JSON_THROW_ON_ERROR);
+        Assert::assertIsArray($payload);
+        Assert::assertSame('tm.signal-outcome.v1', $payload['type']);
+
+        return $payload;
     }
 }

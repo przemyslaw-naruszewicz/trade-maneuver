@@ -40,6 +40,8 @@ use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\Record
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommand;
@@ -48,7 +50,9 @@ use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderAcceptedAudi
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderFilledAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderPartlyFilledAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRejectedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderSubmissionStartedAuditHandler;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
@@ -90,7 +94,9 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
+use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
 use TradeManeuver\Trading\Domain\TradeSignal\Event\TradeSignalDeclined;
@@ -147,6 +153,7 @@ final class TradingServiceProvider extends ServiceProvider
         RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
         StartOrderSubmissionCommand::class => StartOrderSubmissionCommandHandler::class,
         RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
+        RecordOrderRejectionCommand::class => RecordOrderRejectionCommandHandler::class,
         RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
@@ -175,6 +182,8 @@ final class TradingServiceProvider extends ServiceProvider
         OrderRefused::class => [OrderRefusedAuditHandler::class],
         OrderSubmissionStarted::class => [OrderSubmissionStartedAuditHandler::class],
         OrderAccepted::class => [OrderAcceptedAuditHandler::class],
+        OrderRejected::class => [OrderRejectedAuditHandler::class],
+        OrderPartlyFilled::class => [OrderPartlyFilledAuditHandler::class],
         OrderFilled::class => [OrderFilledAuditHandler::class],
         InvestmentConfigurationCreated::class => [InvestmentConfigurationCreatedAuditHandler::class],
         InvestmentConfigurationEdited::class => [InvestmentConfigurationEditedAuditHandler::class],

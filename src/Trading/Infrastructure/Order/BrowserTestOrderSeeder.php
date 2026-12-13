@@ -29,10 +29,10 @@ use TradeManeuver\Trading\Infrastructure\Order\Eloquent\OrderModel;
 /**
  * Creates the data of the orders mockup for the browser tests through the application's use cases: the investment
  * configuration, the orders awaiting approval of three long trade signals of the demo analytics application, the
- * orders of two further trade signals that the browser-test operator approves and refuses, and the order of one more
- * that the operator approves and the simulated broker fills completely. bin/e2e runs it on the e2e database after the
- * browser-test operator account. The signal validity of each order ends long after a test run, in the order of the
- * mockup.
+ * orders of two further trade signals that the browser-test operator approves and refuses, and the orders of three more
+ * that the operator approves and the simulated broker fills completely, rejects, and fills partly. bin/e2e runs it on
+ * the e2e database after the browser-test operator account. The signal validity of each order ends long after a test
+ * run, in the order of the mockup.
  */
 final class BrowserTestOrderSeeder extends Seeder
 {
@@ -78,6 +78,26 @@ final class BrowserTestOrderSeeder extends Seeder
 
     private const string FILLED_LIMIT_PRICE = '10.38';
 
+    /**
+     * The trade signal of the rejected order in orders.html, whose limit price the operator changes to 21.30 EUR, for
+     * 9 units. The simulated broker rejects every order for DEMO_D.
+     *
+     * @var array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}
+     */
+    private const array REJECTED_TRADE_SIGNAL = ['symbol' => 'DEMO_D', 'confidence' => '0.61', 'horizon' => ['sessions' => 5], 'expectedMove' => null, 'referencePrice' => '21.20', 'validFor' => '+2 days'];
+
+    private const string REJECTED_LIMIT_PRICE = '21.30';
+
+    /**
+     * The trade signal of the open DEMO_B order in orders.html, whose limit price the operator changes to 7.12 EUR,
+     * for 28 units. The simulated broker fills 12 units of every order for DEMO_B at its first step.
+     *
+     * @var array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}
+     */
+    private const array PARTLY_FILLED_TRADE_SIGNAL = ['symbol' => 'DEMO_B', 'confidence' => '0.66', 'horizon' => ['sessions' => 10], 'expectedMove' => null, 'referencePrice' => '7.10', 'validFor' => '+1 day'];
+
+    private const string PARTLY_FILLED_LIMIT_PRICE = '7.12';
+
     public function __construct(
         private readonly CommandBusInterface $commandBus,
         private readonly TradeSignalIntakeOrchestrator $intakeOrchestrator,
@@ -120,13 +140,31 @@ final class BrowserTestOrderSeeder extends Seeder
         // would skip the trade signal, which then has its signal outcome.
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand(new OrderId($refusedOrderId)));
 
-        $filledOrderId = new OrderId($this->orderOf(self::FILLED_TRADE_SIGNAL, $seededAt));
-        $this->commandBus->dispatch(new ApproveOrderCommand($filledOrderId->toString(), $operatorId, self::FILLED_LIMIT_PRICE));
-        // Neither a queue worker nor the scheduler runs in the e2e environment, so the submission, the simulated
-        // broker's step, and the recording of the signal outcome run here.
-        $this->submissionOrchestrator->submit($filledOrderId);
+        $filledOrderId = $this->approvedOrderOf(self::FILLED_TRADE_SIGNAL, self::FILLED_LIMIT_PRICE, $operatorId, $seededAt);
+        $rejectedOrderId = $this->approvedOrderOf(self::REJECTED_TRADE_SIGNAL, self::REJECTED_LIMIT_PRICE, $operatorId, $seededAt);
+        $partlyFilledOrderId = $this->approvedOrderOf(self::PARTLY_FILLED_TRADE_SIGNAL, self::PARTLY_FILLED_LIMIT_PRICE, $operatorId, $seededAt);
+        // Neither a queue worker nor the scheduler runs in the e2e environment, so the submissions, one run of the
+        // simulated broker's step, and the recording of the signal outcomes run here.
+        foreach ([$filledOrderId, $rejectedOrderId, $partlyFilledOrderId] as $orderId) {
+            $this->submissionOrchestrator->submit($orderId);
+        }
         $this->simulatedBrokerStep->advance();
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($filledOrderId));
+        $this->commandBus->dispatch(new RecordSignalOutcomeCommand($rejectedOrderId));
+    }
+
+    /**
+     * Receives and evaluates a trade signal, lets the operator approve its order at the new limit price, and returns
+     * the ID of the order.
+     *
+     * @param  array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}  $tradeSignal
+     */
+    private function approvedOrderOf(array $tradeSignal, string $limitPrice, string $operatorId, DateTimeImmutable $seededAt): OrderId
+    {
+        $orderId = $this->orderOf($tradeSignal, $seededAt);
+        $this->commandBus->dispatch(new ApproveOrderCommand($orderId, $operatorId, $limitPrice));
+
+        return new OrderId($orderId);
     }
 
     /**

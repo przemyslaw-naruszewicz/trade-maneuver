@@ -25,6 +25,7 @@ final class OrderRowPresentationTest extends TestCase
         yield 'submitting' => ['submitting', 'Submitting', 'status-submitting'];
         yield 'open' => ['open', 'Open', 'status-open'];
         yield 'filled' => ['filled', 'Filled', 'status-filled'];
+        yield 'rejected' => ['rejected', 'Rejected', 'status-rejected'];
     }
 
     #[DataProvider('statuses')]
@@ -41,11 +42,11 @@ final class OrderRowPresentationTest extends TestCase
         $presentation = OrderRowPresentation::of($this->order(['ended_at' => '2026-11-09 12:05:00.25+01']));
 
         $this->assertSame('None, 0 of 18', $presentation->executionProgress);
-        $this->assertNull($presentation->meterFill, 'An order with no executed units has an empty meter.');
+        $this->assertNull($presentation->meterFillWidth, 'An order with no executed units has an empty meter.');
         $this->assertSame('11.05 EUR', $presentation->limitPrice);
         $this->assertSame('10 Nov, 17:00 UTC', $presentation->validUntil);
         $this->assertSame('9 Nov, 11:05 UTC', $presentation->ended);
-        $this->assertSame('approved:none', $presentation->version);
+        $this->assertSame('approved:none:0', $presentation->version);
     }
 
     public function test_a_filled_order_shows_its_complete_execution_progress_with_a_full_meter(): void
@@ -53,8 +54,37 @@ final class OrderRowPresentationTest extends TestCase
         $presentation = OrderRowPresentation::of($this->order(['status' => 'filled', 'quantity' => 19, 'execution_progress' => 'complete', 'executed_quantity' => 19]));
 
         $this->assertSame('Complete, 19 of 19', $presentation->executionProgress);
-        $this->assertSame('w-full', $presentation->meterFill);
-        $this->assertSame('filled:complete', $presentation->version);
+        $this->assertSame('100%', $presentation->meterFillWidth);
+        $this->assertSame('filled:complete:19', $presentation->version);
+    }
+
+    /**
+     * @return iterable<string, array{int, int, string}>
+     */
+    public static function partialExecutions(): iterable
+    {
+        yield '12 of 28' => [12, 28, '43%'];
+        yield '16 of 30' => [16, 30, '53%'];
+        yield '5 of 14' => [5, 14, '36%'];
+        yield 'half of 2, rounded up' => [1, 2, '50%'];
+        yield '1 of 8, rounded half up' => [1, 8, '13%'];
+    }
+
+    #[DataProvider('partialExecutions')]
+    public function test_a_partly_filled_order_shows_its_partial_execution_progress_with_the_executed_share_in_the_meter(int $executedQuantity, int $quantity, string $width): void
+    {
+        $presentation = OrderRowPresentation::of($this->order(['status' => 'open', 'quantity' => $quantity, 'execution_progress' => 'partial', 'executed_quantity' => $executedQuantity]));
+
+        $this->assertSame(sprintf('Partial, %d of %d', $executedQuantity, $quantity), $presentation->executionProgress);
+        $this->assertSame($width, $presentation->meterFillWidth);
+    }
+
+    public function test_a_further_partial_fill_changes_the_version_that_marks_the_order_as_changed(): void
+    {
+        $before = OrderRowPresentation::of($this->order(['status' => 'open', 'quantity' => 28, 'execution_progress' => 'partial', 'executed_quantity' => 12]));
+        $after = OrderRowPresentation::of($this->order(['status' => 'open', 'quantity' => 28, 'execution_progress' => 'partial', 'executed_quantity' => 16]));
+
+        $this->assertNotSame($before->version, $after->version);
     }
 
     public function test_an_order_that_has_not_ended_has_no_end_time(): void

@@ -207,8 +207,9 @@ final class TradeSignal
 
     /**
      * Ends the trade signal with the signal outcome of its order's terminal status: an order refused by the operator
-     * declines it with the reason `RefusedByOperator` and records `TradeSignalDeclined`, and a filled order ends it
-     * with `OrderFilled` and the executed quantity and records `TradeSignalOrderEnded`.
+     * declines it with the reason `RefusedByOperator` and records `TradeSignalDeclined`. An order the broker rejected
+     * ends it with `OrderRejected`, and a filled order with `OrderFilled` and the executed quantity; both record
+     * `TradeSignalOrderEnded`.
      *
      * @throws InvalidTradeSignalStateException when the trade signal already has a signal outcome, or when the status
      *                                          is not a terminal status with a signal outcome
@@ -224,6 +225,7 @@ final class TradeSignal
 
         match ($orderStatus) {
             OrderStatus::RefusedByOperator => $this->decline(DeclineReason::RefusedByOperator, $outcomeId, $endedAt, $recorder),
+            OrderStatus::Rejected => $this->endWithOrderOutcome(SignalOutcome::orderRejected($outcomeId, $endedAt), $executedQuantity, $recorder),
             OrderStatus::Filled => $this->endWithOrderOutcome(SignalOutcome::orderFilled($outcomeId, $executedQuantity, $endedAt), $executedQuantity, $recorder),
             default => throw new InvalidTradeSignalStateException(sprintf('An order that is %s gives its trade signal no signal outcome.', $orderStatus->value)),
         };

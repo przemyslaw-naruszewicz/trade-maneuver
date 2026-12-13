@@ -14,6 +14,7 @@ use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -34,6 +35,10 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
     public const string CONNECTION = 'trading_simulated_broker';
 
     private const string TIME_FORMAT = 'Y-m-d H:i:s.uP';
+
+    private const string REJECTED = 'rejected';
+
+    private const string REJECTION_REASON = 'The simulated broker rejects every order for this instrument.';
 
     /** @var array<string, array<string, InstrumentListing>> listings by symbol, then exchange */
     private array $listings;
@@ -76,16 +81,18 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
     }
 
     /**
-     * Accepts the order as open, with the scripted behavior of its instrument; an instrument without one stays open. A
-     * repeated submission with the same client order identity creates no second simulated order and returns the broker
-     * order identity of the first.
+     * Accepts the order as open, with the scripted behavior of its instrument; an order for an instrument without one
+     * stays open. An instrument scripted to reject its orders gets its order recorded as rejected and returns the
+     * order rejection. A repeated submission with the same client order identity creates no second simulated order and
+     * returns the result of the first.
      *
      * @throws BrokerUnavailableException when the simulated broker cannot record the order
      */
-    public function submitOrder(OrderSubmission $submission): BrokerOrderId
+    public function submitOrder(OrderSubmission $submission): BrokerOrderId|OrderRejection
     {
         $clientOrderId = $submission->clientOrderId->toString();
         $instrument = $submission->instrument;
+        $behavior = $this->behaviors[$instrument->symbol()][$instrument->mic()->code()] ?? null;
         try {
             $this->orders()->insertOrIgnore([
                 'broker_order_id' => Str::uuid7()->toString(),
@@ -97,16 +104,20 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
                 'quantity' => $submission->quantity->units(),
                 'limit_price' => $submission->limitPrice->amount(),
                 'currency' => $submission->limitPrice->currencyCode(),
-                'behavior' => ($this->behaviors[$instrument->symbol()][$instrument->mic()->code()] ?? null)?->value,
-                'status' => SimulatedBrokerStep::OPEN,
+                'behavior' => $behavior?->value,
+                'status' => $behavior === SimulatedOrderBehavior::Reject ? self::REJECTED : SimulatedBrokerStep::OPEN,
                 'accepted_at' => $this->clock->now()->format(self::TIME_FORMAT),
             ]);
-            $brokerOrderId = $this->orders()->where('client_order_id', $clientOrderId)->value('broker_order_id');
+            /** @var object{broker_order_id: string, status: string} $order */
+            $order = $this->orders()->where('client_order_id', $clientOrderId)->sole(['broker_order_id', 'status']);
         } catch (QueryException $exception) {
             throw new BrokerUnavailableException('The simulated broker could not record the order.', previous: $exception);
         }
+        if ($order->status === self::REJECTED) {
+            return new OrderRejection(self::REJECTION_REASON);
+        }
 
-        return new BrokerOrderId((string) $brokerOrderId);
+        return new BrokerOrderId($order->broker_order_id);
     }
 
     private function orders(): Builder

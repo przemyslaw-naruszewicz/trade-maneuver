@@ -219,6 +219,29 @@ final class OrderStateTest extends TestCase
         $this->assertEquals($filled->state(), $rebuilt->state());
     }
 
+    public function test_rebuilding_keeps_the_execution_progress_and_the_executed_quantity_of_a_partly_filled_order(): void
+    {
+        $partlyFilled = OrderBuilder::open();
+        $partlyFilled->recordFill(ExecutedQuantity::of(40), new DateTimeImmutable('2026-11-09T11:05:00Z'), new TestDomainEventRecorder);
+
+        $rebuilt = Order::fromStoredState($partlyFilled->id(), $partlyFilled->state());
+
+        $this->assertSame(OrderStatus::Open, $rebuilt->state()->status);
+        $this->assertSame(ExecutionProgress::Partial, $rebuilt->state()->executionProgress);
+        $this->assertSame(40, $rebuilt->state()->executedQuantity->units());
+        $this->assertEquals($partlyFilled->state(), $rebuilt->state());
+    }
+
+    public function test_rebuilding_keeps_the_status_and_the_end_time_of_a_rejected_order(): void
+    {
+        $rejected = OrderBuilder::rejected();
+
+        $rebuilt = Order::fromStoredState($rejected->id(), $rejected->state());
+
+        $this->assertSame(OrderStatus::Rejected, $rebuilt->state()->status);
+        $this->assertEquals($rejected->state(), $rebuilt->state());
+    }
+
     /**
      * @return iterable<string, array{OrderStatus, ?string, ?string, ExecutionProgress, int}>
      */
@@ -227,6 +250,8 @@ final class OrderStateTest extends TestCase
         yield 'submitting without a broker order identity' => [OrderStatus::Submitting, null, null, ExecutionProgress::None, 0];
         yield 'open with a broker order identity and no execution' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0];
         yield 'filled with an end time, a broker order identity, and the entire quantity executed' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98];
+        yield 'open with partial execution progress and part of the quantity executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 97];
+        yield 'rejected with an end time, no broker order identity, and no execution' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::None, 0];
     }
 
     #[DataProvider('storedExecutionStatesTheOrderProduces')]
@@ -265,9 +290,18 @@ final class OrderStateTest extends TestCase
         yield 'open without a broker order identity' => [OrderStatus::Open, null, null, ExecutionProgress::None, 0, $order.' is open, so it must have a broker order identity.'];
         yield 'filled without a broker order identity' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', null, ExecutionProgress::Complete, 98, $order.' is filled, so it must have a broker order identity.'];
         yield 'filled without complete execution progress' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $order.' is filled, so its execution progress must be complete.'];
-        yield 'open with complete execution progress' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $order.' is open, so its execution progress must be none.'];
         yield 'refused by the operator with complete execution progress' => [OrderStatus::RefusedByOperator, '2026-11-09T11:00:00Z', null, ExecutionProgress::Complete, 98, $order.' is refused_by_operator, so its execution progress must be none.'];
         yield 'complete execution progress with part of the quantity executed' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 97, $order.' has the execution progress complete, which does not match the executed quantity 97 of 98.'];
+        yield 'rejected without an end time' => [OrderStatus::Rejected, null, null, ExecutionProgress::None, 0, $order.' is rejected, so it must have an end time.'];
+        yield 'rejected with a broker order identity' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $order.' is rejected, so it must not have a broker order identity.'];
+        yield 'rejected with complete execution progress' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::Complete, 98, $order.' is rejected, so its execution progress must be none.'];
+        yield 'partial execution progress with no units executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 0, $order.' has the execution progress partial, which does not match the executed quantity 0 of 98.'];
+        yield 'partial execution progress with the entire quantity executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 98, $order.' has the execution progress partial, which does not match the executed quantity 98 of 98.'];
+        yield 'submitting with partial execution progress' => [OrderStatus::Submitting, null, null, ExecutionProgress::Partial, 12, $order.' is submitting, so its execution progress must be none.'];
+        yield 'filled with partial execution progress' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 12, $order.' is filled, so its execution progress must be complete.'];
+        yield 'rejected with partial execution progress' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::Partial, 12, $order.' is rejected, so its execution progress must be none.'];
+        yield 'open with complete execution progress and the entire quantity executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $order.' is open, so its execution progress must be none or partial.'];
+        yield 'more than the quantity executed' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 99, $order.' has the executed quantity 99, which exceeds its quantity 98.'];
         yield 'no execution progress with units executed' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 1, $order.' has the execution progress none, which does not match the executed quantity 1 of 98.'];
     }
 

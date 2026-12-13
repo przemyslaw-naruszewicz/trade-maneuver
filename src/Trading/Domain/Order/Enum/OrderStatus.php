@@ -17,4 +17,5 @@ enum OrderStatus: string
     case Open = 'open';
     case RefusedByOperator = 'refused_by_operator';
     case Filled = 'filled';
+    case Rejected = 'rejected';
 }

@@ -35,6 +35,8 @@ final class DeterministicBrokerGatewayTest extends BrokerGatewayContractTestCase
         $gateway->listAvailable('DEMO_A', 'DEMO', 'EUR');
         $gateway->listUnavailable('DEMO_H', 'DEMO', 'EUR');
         $gateway->fillCompletely('DEMO_A');
+        $gateway->rejectOrders('DEMO_D');
+        $gateway->fillInParts('DEMO_B', 12, 4);
 
         return $gateway;
     }

@@ -21,3 +21,42 @@ for (const theme of ['light', 'dark']) {
         }
     });
 }
+
+// BrowserTestOrderSeeder also creates the rejected DEMO_D order of orders.html, approved with the limit price 21.30 EUR
+// for 9 units, which the simulated broker rejects on submission.
+for (const theme of ['light', 'dark']) {
+    test(`the status badge and execution progress of the rejected DEMO_D row match orders.html in the ${theme} theme`, async ({ page }) => {
+        await storeTheme(page, theme);
+        await page.goto('/orders');
+
+        const cell = (column) => page.locator(`tr:has(.status-rejected) > td:nth-child(${column})`);
+        await expect(cell(1)).toHaveText('DEMO_DDEMO');
+        await expect(cell(2)).toHaveText('Rejected');
+        await expect(cell(3)).toHaveText('None, 0 of 9');
+        await expect(cell(4)).toHaveText('21.30 EUR');
+        for (const selector of ['.status-rejected', 'tr:has(.status-rejected) .meter']) {
+            await expectToMatchMockup(page, 'orders.html', { theme, selector, pinned: true });
+        }
+    });
+}
+
+// BrowserTestOrderSeeder also creates the open DEMO_B order of orders.html, approved with the limit price 7.12 EUR for
+// 28 units, of which the simulated broker's step fills 12. In orders.html the row is also marked as recently changed
+// and notes its change time, which a seeded order does not show, so the comparison leaves both out: the badge and the
+// meter are compared on their own. The selector picks the open row with executed units on both pages.
+for (const theme of ['light', 'dark']) {
+    test(`the status badge and execution progress of the open DEMO_B row match orders.html in the ${theme} theme`, async ({ page }) => {
+        await storeTheme(page, theme);
+        await page.goto('/orders');
+
+        const row = 'tr:has(.status-open):has(.meter-fill)';
+        const cell = (column) => page.locator(`${row} > td:nth-child(${column})`);
+        await expect(cell(1)).toHaveText('DEMO_BDEMO');
+        await expect(cell(2)).toHaveText('Open');
+        await expect(cell(3)).toHaveText('Partial, 12 of 28');
+        await expect(cell(4)).toHaveText('7.12 EUR');
+        for (const selector of [`${row} .status-open`, `${row} .meter`]) {
+            await expectToMatchMockup(page, 'orders.html', { theme, selector, pinned: true });
+        }
+    });
+}
