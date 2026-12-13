@@ -190,6 +190,8 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame(12, OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->sole()->executed_quantity);
 
         $operator = OperatorModel::query()->where('email', BrowserTestOperatorSeeder::EMAIL)->firstOrFail();
+        // The committed test build, so that the page renders without a local frontend build or a Vite dev server.
+        $this->app->usePublicPath(base_path('tests/Fixtures/vite-build'));
         $screen = HTMLDocument::createFromString((string) $this->actingAs($operator)->get(route('panel.orders'))->assertOk()->getContent(), LIBXML_NOERROR);
         $statuses = [];
         foreach ($screen->querySelectorAll('#non-terminal-orders + * tbody td:nth-child(2)') as $cell) {
