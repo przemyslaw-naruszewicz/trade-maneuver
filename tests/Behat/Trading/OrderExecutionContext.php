@@ -112,6 +112,16 @@ final class OrderExecutionContext implements Context
         Assert::assertSame([], $this->intake->brokerGateway()->submissions(), 'Expected no submission to the broker.');
     }
 
+    #[Then('the order of the trade signal :alias stays approved')]
+    public function theOrderStaysApproved(string $alias): void
+    {
+        $order = DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->sole();
+        Assert::assertSame('approved', $order->status);
+        Assert::assertSame('none', $order->execution_progress);
+        Assert::assertNull($order->broker_order_id);
+        Assert::assertSame(0, DB::table('trading_audit_records')->where('entity_id', $order->id)->where('action', 'submission_started')->count(), 'No submission was expected to start.');
+    }
+
     #[Then('the order of the trade signal :alias is open at the broker with no execution progress')]
     public function theOrderIsOpenWithNoExecutionProgress(string $alias): void
     {

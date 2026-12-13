@@ -24,7 +24,7 @@ Feature: Submission during a trading session
     When the operator approves the order of the trade signal "purchase" with the new limit price "10.38" EUR
     And Trade Maneuver submits the order of the trade signal "purchase"
     Then the broker received no order
-    And the order of the trade signal "purchase" is approved with the limit price "10.38" EUR and the quantity 19
+    And the order of the trade signal "purchase" stays approved
     When the time is "2026-11-09T11:59:00Z"
     And the scheduled time event "a trading session opens" runs
     Then the broker received no order
