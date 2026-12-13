@@ -18,17 +18,20 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
 use PHPUnit\Framework\Assert;
 use Tests\Support\Trading\DeterministicBrokerGateway;
+use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\Support\Trading\TradeSignalMessageBuilder;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 
 /**
  * Drives the Trading application boundary through its application commands, against the PostgreSQL test database.
- * Only the broker gateway is substituted, by a deterministic fake that knows the instruments a scenario lists.
+ * Only the broker gateway and the trading session calendar are substituted, by deterministic fakes: the broker
+ * gateway knows the instruments a scenario lists, and the calendar has the trading sessions a scenario lists.
  */
 final class TradeSignalIntakeContext implements Context
 {
@@ -46,6 +49,8 @@ final class TradeSignalIntakeContext implements Context
 
     private DeterministicBrokerGateway $brokerGateway;
 
+    private DeterministicTradingSessionCalendar $tradingSessionCalendar;
+
     #[BeforeScenario]
     public function bootApplication(): void
     {
@@ -60,6 +65,8 @@ final class TradeSignalIntakeContext implements Context
         }
         $this->brokerGateway = new DeterministicBrokerGateway;
         $this->application->instance(BrokerGatewayInterface::class, $this->brokerGateway);
+        $this->tradingSessionCalendar = new DeterministicTradingSessionCalendar;
+        $this->application->instance(TradingSessionCalendarInterface::class, $this->tradingSessionCalendar);
         DB::statement('TRUNCATE trading_inbox_entries, trading_trade_signals, trading_trade_signal_evaluation_steps, trading_orders, trading_outbox_messages, trading_audit_records, jobs, failed_jobs, trading_investment_configurations');
     }
 
@@ -77,6 +84,14 @@ final class TradeSignalIntakeContext implements Context
     public function brokerGateway(): DeterministicBrokerGateway
     {
         return $this->brokerGateway;
+    }
+
+    /**
+     * The deterministic trading session calendar of the scenario, for the other contexts of the Trading suite.
+     */
+    public function tradingSessionCalendar(): DeterministicTradingSessionCalendar
+    {
+        return $this->tradingSessionCalendar;
     }
 
     #[AfterScenario]

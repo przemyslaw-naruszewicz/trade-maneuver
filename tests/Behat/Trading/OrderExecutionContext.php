@@ -10,6 +10,8 @@ use Behat\Hook\BeforeScenario;
 use Behat\Step\Given;
 use Behat\Step\Then;
 use Behat\Step\When;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Assert;
@@ -19,7 +21,8 @@ use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 /**
  * The submission of approved orders to the broker and their execution there, through the queued submission and the
  * fills that the deterministic broker gateway of TradeSignalIntakeContext reports through the command bus, completely
- * or in parts, or its rejection of the orders it refuses.
+ * or in parts, or its rejection of the orders it refuses. The trading sessions are those of the deterministic trading
+ * session calendar of TradeSignalIntakeContext.
  */
 final class OrderExecutionContext implements Context
 {
@@ -61,6 +64,29 @@ final class OrderExecutionContext implements Context
         Assert::assertSame(0, DB::table('failed_jobs')->count(), 'The submission of the order of the trade signal "'.$alias.'" was expected not to fail.');
     }
 
+    #[Given('the only trading session of the exchange :mic opens at :opensAt and closes at :closesAt')]
+    public function theOnlyTradingSessionOpensAndCloses(string $mic, string $opensAt, string $closesAt): void
+    {
+        $this->intake->tradingSessionCalendar()->listSession($mic, CarbonImmutable::parse($opensAt), CarbonImmutable::parse($closesAt));
+    }
+
+    /**
+     * Runs the scheduled event at the time of the scenario, as the scheduler would.
+     */
+    #[When('the scheduled time event "a trading session opens" runs')]
+    public function theScheduledTimeEventATradingSessionOpensRuns(): void
+    {
+        $application = $this->intake->application();
+        foreach ($application->make(Schedule::class)->events() as $event) {
+            if ($event->description === 'trading:trading-session-opens') {
+                $event->run($application);
+
+                return;
+            }
+        }
+        Assert::fail('The scheduled time event "a trading session opens" was expected in the schedule.');
+    }
+
     #[When('the broker reports the fills of its orders')]
     public function theBrokerReportsTheFills(): void
     {
@@ -78,6 +104,23 @@ final class OrderExecutionContext implements Context
         Assert::assertSame($limitPrice, $submission->limitPrice->amount());
         Assert::assertSame('EUR', $submission->limitPrice->currencyCode());
         Assert::assertSame('DEMO-ACCOUNT-1', $submission->brokerageAccount->identifier());
+    }
+
+    #[Then('the broker received no order')]
+    public function theBrokerReceivedNoOrder(): void
+    {
+        Assert::assertSame([], $this->intake->brokerGateway()->submissions(), 'Expected no submission to the broker.');
+    }
+
+    #[Then('the order of the trade signal :alias is open at the broker with no execution progress')]
+    public function theOrderIsOpenWithNoExecutionProgress(string $alias): void
+    {
+        $order = DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->sole();
+        Assert::assertSame('open', $order->status);
+        Assert::assertSame('none', $order->execution_progress);
+        Assert::assertSame(0, $order->executed_quantity);
+        Assert::assertSame('DEMO-BROKER-ORDER-1', $order->broker_order_id);
+        Assert::assertNull($order->ended_at);
     }
 
     #[Then('the order of the trade signal :alias is filled with the executed quantity :executedQuantity of :quantity')]
