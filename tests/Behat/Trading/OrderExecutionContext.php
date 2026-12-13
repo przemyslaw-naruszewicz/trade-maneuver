@@ -109,7 +109,7 @@ final class OrderExecutionContext implements Context
     #[Then('the broker received no order')]
     public function theBrokerReceivedNoOrder(): void
     {
-        Assert::assertSame([], $this->intake->brokerGateway()->submissions(), 'Expected no submission to the broker.');
+        Assert::assertCount(0, $this->intake->brokerGateway()->submissions(), 'Expected no submission to the broker.');
     }
 
     #[Then('the order of the trade signal :alias stays approved')]
