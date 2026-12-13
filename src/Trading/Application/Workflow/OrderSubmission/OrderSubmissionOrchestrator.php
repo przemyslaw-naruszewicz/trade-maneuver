@@ -70,15 +70,19 @@ final readonly class OrderSubmissionOrchestrator
     {
         $now = $this->clock->now();
         foreach ($this->orders->approved() as $order) {
-            if (! $this->tradingSessionCalendar->isOpen($order->exchange, $now)) {
-                continue;
+            if ($this->tradingSessionCalendar->isOpen($order->exchange, $now)) {
+                $this->submitUnlessStartedConcurrently($order->id);
             }
-            try {
-                $this->submitDuringTradingSession($order->id);
-            } catch (OrderChangedConcurrentlyException) {
-                // The order's queued submission started it at the same moment, and that run submits it.
-                $this->logger->info('Another run started the submission of the order at the same time, so this run leaves it to that one.', ['orderId' => $order->id->toString()]);
-            }
+        }
+    }
+
+    private function submitUnlessStartedConcurrently(OrderId $orderId): void
+    {
+        try {
+            $this->submitDuringTradingSession($orderId);
+        } catch (OrderChangedConcurrentlyException) {
+            // The order's queued submission started it at the same moment, and that run submits it.
+            $this->logger->info('Another run started the submission of the order at the same time, so this run leaves it to that one.', ['orderId' => $orderId->toString()]);
         }
     }
 
