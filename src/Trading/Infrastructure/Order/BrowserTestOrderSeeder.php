@@ -175,14 +175,12 @@ final class BrowserTestOrderSeeder extends Seeder
                 return null;
             }
         });
-        try {
-            $submissionOrchestrator = $container->make(OrderSubmissionOrchestrator::class);
-            foreach ($orderIds as $orderId) {
-                $submissionOrchestrator->submit($orderId);
-            }
-        } finally {
-            $container->forgetInstance(TradingSessionCalendarInterface::class);
+        $submissionOrchestrator = $container->make(OrderSubmissionOrchestrator::class);
+        foreach ($orderIds as $orderId) {
+            $submissionOrchestrator->submit($orderId);
         }
+        // A failed submission fails the whole seeding, so the calendar is restored only after a successful one.
+        $container->forgetInstance(TradingSessionCalendarInterface::class);
     }
 
     /**

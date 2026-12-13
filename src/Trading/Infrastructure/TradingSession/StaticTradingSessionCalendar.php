@@ -14,7 +14,7 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
  */
 final readonly class StaticTradingSessionCalendar implements TradingSessionCalendarInterface
 {
-    /** @var array<string, ExchangeTradingHours> by MIC */
+    /** @var array<array-key, ExchangeTradingHours> by MIC */
     private array $exchanges;
 
     /**
@@ -26,7 +26,7 @@ final readonly class StaticTradingSessionCalendar implements TradingSessionCalen
     {
         $tradingHours = [];
         foreach ($exchanges as $mic => $configuration) {
-            $tradingHours[(string) $mic] = ExchangeTradingHours::fromConfiguration((string) $mic, $configuration);
+            $tradingHours[$mic] = ExchangeTradingHours::fromConfiguration((string) $mic, $configuration);
         }
         $this->exchanges = $tradingHours;
     }

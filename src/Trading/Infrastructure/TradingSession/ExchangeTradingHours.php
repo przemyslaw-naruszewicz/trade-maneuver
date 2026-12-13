@@ -15,20 +15,20 @@ use InvalidArgumentException;
  */
 final readonly class ExchangeTradingHours
 {
-    private const string TIME_PATTERN = '/^([01]\d|2[0-3]):([0-5]\d)$/D';
+    private const string TIME_PATTERN = '/^([01]\d|2[0-3]):[0-5]\d$/D';
 
     private const string DATE_FORMAT = 'Y-m-d';
 
     /**
      * @param  list<int>  $tradingDays  ISO-8601 day numbers
-     * @param  array{int, int}  $opensAt  hour and minute
-     * @param  array{int, int}  $closesAt  hour and minute
-     * @param  array<string, true>  $closedDates  by YYYY-MM-DD
+     * @param  string  $opensAt  HH:MM
+     * @param  string  $closesAt  HH:MM
+     * @param  list<string>  $closedDates  YYYY-MM-DD
      */
     private function __construct(
         private array $tradingDays,
-        private array $opensAt,
-        private array $closesAt,
+        private string $opensAt,
+        private string $closesAt,
         private DateTimeZone $timeZone,
         private array $closedDates,
     ) {}
@@ -43,6 +43,7 @@ final readonly class ExchangeTradingHours
         }
         $opensAt = self::timeOf($mic, 'opens_at', $configuration['opens_at'] ?? null);
         $closesAt = self::timeOf($mic, 'closes_at', $configuration['closes_at'] ?? null);
+        // Both times have the format HH:MM, so their text sorts as the times do.
         if ($opensAt >= $closesAt) {
             throw self::invalid($mic, 'has an opening time that is not before its closing time');
         }
@@ -59,11 +60,8 @@ final readonly class ExchangeTradingHours
     public function isOpenAt(DateTimeImmutable $at): bool
     {
         $local = $at->setTimezone($this->timeZone);
-        if (! $this->isSessionDay($local)) {
-            return false;
-        }
 
-        return $local >= $local->setTime(...$this->opensAt) && $local < $local->setTime(...$this->closesAt);
+        return $this->isSessionDay($local) && $local >= $local->modify($this->opensAt) && $local < $local->modify($this->closesAt);
     }
 
     /**
@@ -74,23 +72,19 @@ final readonly class ExchangeTradingHours
         if ($this->tradingDays === []) {
             return null;
         }
-        $local = $after->setTimezone($this->timeZone);
-        // Every week has a trading day, and each closed date removes at most one, so the search ends within this span.
-        $daysToSearch = 7 * (count($this->closedDates) + 1) + 1;
-        for ($day = 0; $day <= $daysToSearch; $day++) {
-            $opening = $local->modify(sprintf('+%d days', $day))->setTime(...$this->opensAt);
-            if ($opening > $after && $this->isSessionDay($opening)) {
-                return $opening;
-            }
+        // Every week has a trading day, and only finitely many dates are closed, so the search ends.
+        $opening = $after->setTimezone($this->timeZone)->modify($this->opensAt);
+        while ($opening <= $after || ! $this->isSessionDay($opening)) {
+            $opening = $opening->modify('+1 day');
         }
 
-        return null;
+        return $opening;
     }
 
     private function isSessionDay(DateTimeImmutable $local): bool
     {
         return in_array((int) $local->format('N'), $this->tradingDays, true)
-            && ! isset($this->closedDates[$local->format(self::DATE_FORMAT)]);
+            && ! in_array($local->format(self::DATE_FORMAT), $this->closedDates, true);
     }
 
     /**
@@ -113,16 +107,13 @@ final readonly class ExchangeTradingHours
         return $tradingDays;
     }
 
-    /**
-     * @return array{int, int}
-     */
-    private static function timeOf(string $mic, string $key, mixed $value): array
+    private static function timeOf(string $mic, string $key, mixed $value): string
     {
-        if (! is_string($value) || preg_match(self::TIME_PATTERN, $value, $matches) !== 1) {
+        if (! is_string($value) || preg_match(self::TIME_PATTERN, $value) !== 1) {
             throw self::invalid($mic, sprintf('has the %s "%s", which is not a time in the format HH:MM', $key, self::text($value)));
         }
 
-        return [(int) $matches[1], (int) $matches[2]];
+        return $value;
     }
 
     private static function timeZoneOf(string $mic, mixed $value): DateTimeZone
@@ -135,7 +126,7 @@ final readonly class ExchangeTradingHours
     }
 
     /**
-     * @return array<string, true>
+     * @return list<string>
      */
     private static function closedDatesOf(string $mic, mixed $value): array
     {
@@ -144,11 +135,11 @@ final readonly class ExchangeTradingHours
         }
         $closedDates = [];
         foreach ($value as $date) {
-            $parsed = is_string($date) ? DateTimeImmutable::createFromFormat('!'.self::DATE_FORMAT, $date) : false;
+            $parsed = is_string($date) ? DateTimeImmutable::createFromFormat(self::DATE_FORMAT, $date) : false;
             if ($parsed === false || $parsed->format(self::DATE_FORMAT) !== $date) {
                 throw self::invalid($mic, sprintf('has the closed date "%s", which is not a date in the format YYYY-MM-DD', self::text($date)));
             }
-            $closedDates[$date] = true;
+            $closedDates[] = $date;
         }
 
         return $closedDates;
@@ -156,11 +147,14 @@ final readonly class ExchangeTradingHours
 
     private static function invalid(string $mic, string $problem, ?Exception $previous = null): InvalidArgumentException
     {
-        return new InvalidArgumentException(sprintf('The trading session calendar of the exchange "%s" %s.', $mic, $problem), 0, $previous);
+        return new InvalidArgumentException(sprintf('The trading session calendar of the exchange "%s" %s.', $mic, $problem), previous: $previous);
     }
 
+    /**
+     * A configured value for an error message: a string as it is, anything else by its type.
+     */
     private static function text(mixed $value): string
     {
-        return is_scalar($value) ? (string) $value : get_debug_type($value);
+        return is_string($value) ? $value : get_debug_type($value);
     }
 }

@@ -38,6 +38,7 @@ final class TradingSessionCalendarSelectionTest extends TestCase
         yield 'empty' => ['', sprintf($expected, 'is not set')];
         yield 'the test fake' => ['fake', sprintf($expected, 'is "fake"')];
         yield 'an unknown adapter' => ['demo', sprintf($expected, 'is "demo"')];
+        yield 'a value that is not a name' => [true, sprintf($expected, 'is "bool"')];
     }
 
     #[DataProvider('refusedSelections')]

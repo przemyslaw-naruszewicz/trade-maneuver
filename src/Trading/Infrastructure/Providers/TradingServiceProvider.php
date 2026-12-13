@@ -340,7 +340,7 @@ final class TradingServiceProvider extends ServiceProvider
             'static' => new StaticTradingSessionCalendar((array) $config->get('trading.trading_session_calendar.exchanges', [])),
             default => throw new InvalidArgumentException(sprintf(
                 'TRADING_SESSION_CALENDAR must select the trading session calendar adapter "static", and it %s.',
-                $selection === null || $selection === '' ? 'is not set' : sprintf('is "%s"', is_scalar($selection) ? (string) $selection : get_debug_type($selection)),
+                $selection === null || $selection === '' ? 'is not set' : sprintf('is "%s"', is_string($selection) ? $selection : get_debug_type($selection)),
             )),
         };
     }

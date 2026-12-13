@@ -95,6 +95,20 @@ final class OrderSubmissionTest extends TestCase
             && $context === ['orderId' => $orderId, 'exchange' => 'DEMO', 'nextOpening' => '2026-11-09T12:00:00+00:00'])->once();
     }
 
+    public function test_after_the_last_listed_session_the_log_names_no_next_opening(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->tradingSessionCalendar->listSession('DEMO', CarbonImmutable::parse('2026-11-09T09:00:00Z'), CarbonImmutable::parse('2026-11-09T10:00:00Z'));
+        $this->approveOrderOf('DEMO_A');
+        $log = Log::spy();
+
+        $this->submitOrder($orderId);
+
+        $this->assertSame('approved', DB::table('trading_orders')->value('status'));
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'No trading session of the exchange is open, so the order is not submitted until the next one opens.'
+            && $context === ['orderId' => $orderId, 'exchange' => 'DEMO', 'nextOpening' => null])->once();
+    }
+
     public function test_the_time_event_a_trading_session_opens_submits_each_approved_order_once_its_session_is_open(): void
     {
         $this->addOrder('DEMO_B', '2026-11-10T15:00:00Z', '7.00');
@@ -108,14 +122,12 @@ final class OrderSubmissionTest extends TestCase
         $submittedBeforeTheOpening = $this->brokerGateway->submissions();
         $this->travelTo(CarbonImmutable::parse('2026-11-09T12:00:00Z'));
         $this->submitWaitingOrders();
+        $submittedAtTheOpening = $this->submittedSymbols();
         $this->submitWaitingOrders();
 
         $this->assertSame([], $submittedBeforeTheOpening);
-        $submitted = [];
-        foreach ($this->brokerGateway->submissions() as $submission) {
-            $submitted[] = $submission->instrument->symbol();
-        }
-        $this->assertSame(['DEMO_B', 'DEMO_A'], $submitted, 'Each approved order was expected to be submitted once, the one with the soonest end of signal validity first.');
+        $this->assertSame(['DEMO_B', 'DEMO_A'], $submittedAtTheOpening, 'Each approved order was expected to be submitted, the one with the soonest end of signal validity first.');
+        $this->assertSame(['DEMO_B', 'DEMO_A'], $this->submittedSymbols(), 'No order was expected to be submitted again.');
         $this->assertSame(['DEMO_A' => 'open', 'DEMO_B' => 'open', 'DEMO_C' => 'awaiting_approval'], DB::table('trading_orders')->orderBy('instrument_symbol')->pluck('status', 'instrument_symbol')->all());
     }
 
@@ -386,6 +398,19 @@ final class OrderSubmissionTest extends TestCase
             }
         }
         $this->fail('The time event "a trading session opens" was expected in the schedule.');
+    }
+
+    /**
+     * @return list<string> the symbols of the orders submitted to the broker, in the order of their submission
+     */
+    private function submittedSymbols(): array
+    {
+        $symbols = [];
+        foreach ($this->brokerGateway->submissions() as $submission) {
+            $symbols[] = $submission->instrument->symbol();
+        }
+
+        return $symbols;
     }
 
     private function listTheSessionOfDemoFromNoonUntil1630(): void

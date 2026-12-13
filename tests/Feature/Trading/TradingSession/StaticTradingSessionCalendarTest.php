@@ -101,6 +101,30 @@ final class StaticTradingSessionCalendarTest extends TestCase
         yield 'no closed dates' => ['closed_dates', null, 'The trading session calendar of the exchange "DEMO" must list its closed dates.'];
         yield 'a closed date that does not exist' => ['closed_dates', ['2026-02-30'], 'The trading session calendar of the exchange "DEMO" has the closed date "2026-02-30", which is not a date in the format YYYY-MM-DD.'];
         yield 'a closed date in another format' => ['closed_dates', ['11/11/2026'], 'The trading session calendar of the exchange "DEMO" has the closed date "11/11/2026", which is not a date in the format YYYY-MM-DD.'];
+        yield 'a closed date that is a number' => ['closed_dates', [20261111], 'The trading session calendar of the exchange "DEMO" has the closed date "int", which is not a date in the format YYYY-MM-DD.'];
+        yield 'no opening time' => ['opens_at', null, 'The trading session calendar of the exchange "DEMO" has the opens_at "null", which is not a time in the format HH:MM.'];
+    }
+
+    public function test_sunday_is_trading_day_7(): void
+    {
+        $exchanges = $this->demoConfiguration();
+        $exchanges['DEMO']['trading_days'] = ['7'];
+        $calendar = new StaticTradingSessionCalendar($exchanges);
+
+        $this->assertTrue($calendar->isOpen(new Mic('DEMO'), self::warsaw('2026-11-15 12:00:00')));
+        $this->assertFalse($calendar->isOpen(new Mic('DEMO'), self::warsaw('2026-11-16 12:00:00')));
+        $this->assertSame('2026-11-22T09:00:00+01:00', $calendar->nextOpening(new Mic('DEMO'), self::warsaw('2026-11-15 12:00:00'))?->format(DATE_ATOM));
+    }
+
+    public function test_every_configured_closed_date_has_no_session(): void
+    {
+        $exchanges = $this->demoConfiguration();
+        $exchanges['DEMO']['closed_dates'] = ['2026-11-10', '2026-11-11'];
+        $calendar = new StaticTradingSessionCalendar($exchanges);
+
+        $this->assertFalse($calendar->isOpen(new Mic('DEMO'), self::warsaw('2026-11-10 12:00:00')));
+        $this->assertFalse($calendar->isOpen(new Mic('DEMO'), self::warsaw('2026-11-11 12:00:00')));
+        $this->assertSame('2026-11-12T09:00:00+01:00', $calendar->nextOpening(new Mic('DEMO'), self::warsaw('2026-11-09 12:00:00'))?->format(DATE_ATOM));
     }
 
     #[DataProvider('invalidConfigurations')]
