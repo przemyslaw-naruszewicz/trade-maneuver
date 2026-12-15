@@ -1,0 +1,21 @@
+Feature: End of signal validity
+  When a trade signal's validity ends, its order may no longer lead to trading. An order not yet submitted lapses, and
+  the trade signal is declined with the reason SignalExpired. An open order is cancelling until the broker confirms the
+  cancellation of its remainder; it then ends as expired with the executed quantity, or as filled when the broker
+  reports its entire quantity executed while it is cancelling.
+
+  Background:
+    Given the analytics application "demo-analytics" publishes as the RabbitMQ user "demo-analytics"
+    And the time is "2026-11-09T10:00:00Z"
+    And the investment configuration "demo-investment" with the order amount "200.00" EUR and the limit price tolerance "2.00" % authorizes the analytics application "demo-analytics"
+
+  Scenario: An order awaiting approval lapses at the end of signal validity and its trade signal is declined
+    Given the broker lists the instrument "DEMO_A" as available, quoted in "EUR"
+    And "demo-analytics" delivers the trade signal "purchase" with "referencePrice.amount" set to "10.00"
+    And Trade Maneuver evaluates the trade signal "purchase"
+    When the time is "2026-11-10T16:00:00Z"
+    And the scheduled time event "signal validity ends" runs
+    And Trade Maneuver records the signal outcome of the trade signal "purchase"
+    Then the order of the trade signal "purchase" is lapsed
+    And the trade signal "purchase" ends with one SignalDeclined outcome with the reason "SignalExpired"
+    And the broker received no order

@@ -36,8 +36,12 @@ use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\Res
 use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommand;
+use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommand;
@@ -87,6 +91,7 @@ use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignal
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\SignalValidityEnd\SignalValidityEndOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
 use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
@@ -160,6 +165,8 @@ final class TradingServiceProvider extends ServiceProvider
         RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
         RecordOrderRejectionCommand::class => RecordOrderRejectionCommandHandler::class,
         RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
+        EndOrderSignalValidityCommand::class => EndOrderSignalValidityCommandHandler::class,
+        RecordOrderCancellationCommand::class => RecordOrderCancellationCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
         EvaluateTradeSignalValidityAndDirectionCommand::class => EvaluateTradeSignalValidityAndDirectionCommandHandler::class,
@@ -298,6 +305,7 @@ final class TradingServiceProvider extends ServiceProvider
     {
         $this->callAfterResolving(Schedule::class, $this->scheduleSimulatedBrokerStep(...));
         $this->callAfterResolving(Schedule::class, $this->scheduleTradingSessionOpening(...));
+        $this->callAfterResolving(Schedule::class, $this->scheduleSignalValidityEnd(...));
         $this->loadMigrationsFrom(dirname(__DIR__).'/Resources/Migrations');
         $this->loadRoutesFrom(dirname(__DIR__, 2).'/Ui/Http/routes.php');
         Blade::anonymousComponentPath(resource_path('views/trading/components'), 'trading');
@@ -366,6 +374,18 @@ final class TradingServiceProvider extends ServiceProvider
     {
         $schedule->call(fn () => $this->app->make(OrderSubmissionOrchestrator::class)->submitWaitingOrders())
             ->name('trading:trading-session-opens')
+            ->everyMinute()
+            ->withoutOverlapping();
+    }
+
+    /**
+     * The scheduler raises the time event "signal validity ends" every minute. A run still going when the next one is
+     * due makes the next one skip.
+     */
+    private function scheduleSignalValidityEnd(Schedule $schedule): void
+    {
+        $schedule->call(fn () => $this->app->make(SignalValidityEndOrchestrator::class)->endSignalValidityOfOrders())
+            ->name('trading:signal-validity-ends')
             ->everyMinute()
             ->withoutOverlapping();
     }

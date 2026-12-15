@@ -10,6 +10,7 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
@@ -185,6 +186,20 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     public function submissions(): array
     {
         return $this->submissions;
+    }
+
+    public function cancelOrder(ClientOrderId $clientOrderId): void {}
+
+    public function timeOutNextCancellations(int $count): void {}
+
+    public function confirmCancellations(CommandBusInterface $commandBus): void {}
+
+    /**
+     * @return list<ClientOrderId>
+     */
+    public function cancellationRequests(): array
+    {
+        return [];
     }
 
     private static function keyOf(string $symbol, string $mic): string

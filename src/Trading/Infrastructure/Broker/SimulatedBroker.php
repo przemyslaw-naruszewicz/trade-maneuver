@@ -14,6 +14,7 @@ use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
@@ -119,6 +120,8 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
 
         return new BrokerOrderId($order->broker_order_id);
     }
+
+    public function cancelOrder(ClientOrderId $clientOrderId): void {}
 
     private function orders(): Builder
     {
