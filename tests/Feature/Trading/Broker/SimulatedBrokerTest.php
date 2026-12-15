@@ -257,21 +257,28 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertEquals([new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::of($executedQuantity))], $confirmations, 'The cancellation was expected to be confirmed once.');
     }
 
-    public function test_a_cancellation_whose_confirmation_failed_is_confirmed_by_the_next_step(): void
+    public function test_a_cancellation_whose_confirmation_failed_is_confirmed_by_the_next_step_and_does_not_hold_up_the_other_confirmations(): void
     {
         $gateway = $this->gateway();
+        $first = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $second = ClientOrderId::of(new OrderId(self::SECOND_ORDER_ID));
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
-        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
-        $gateway->cancelOrder($clientOrderId);
+        $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_C', 7));
+        $gateway->cancelOrder($first);
+        $this->travel(1)->seconds();
+        $gateway->cancelOrder($second);
         $commandBus = new CapturingCommandBus;
         $commandBus->failNextCommands(1);
         $log = Log::spy();
 
         $this->deliverBrokerReports($gateway, $commandBus);
-        $this->assertSame([], $commandBus->commands);
+        $this->assertEquals([new RecordOrderCancellationCommand($second, ExecutedQuantity::none())], $commandBus->commands, 'The confirmation that did not fail was expected to be delivered.');
         $this->deliverBrokerReports($gateway, $commandBus);
 
-        $this->assertEquals([new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::none())], $commandBus->commands);
+        $this->assertEquals([
+            new RecordOrderCancellationCommand($second, ExecutedQuantity::none()),
+            new RecordOrderCancellationCommand($first, ExecutedQuantity::none()),
+        ], $commandBus->commands);
         $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The simulated broker could not confirm a cancellation. The next step confirms it again.'
             && $context['clientOrderId'] === 'tm-'.self::FIRST_ORDER_ID
             && is_string($context['brokerOrderId'])

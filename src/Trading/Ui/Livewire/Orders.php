@@ -166,10 +166,7 @@ final class Orders extends Component
     private function closeFormsOfLapsedOrders(): void
     {
         // A form opened for an identity that is not an order's stays open until the decision says so.
-        $withOpenForms = array_values(array_filter(array_map(strval(...), array_keys($this->approvals + $this->refusals)), Str::isUuid(...)));
-        if ($withOpenForms === []) {
-            return;
-        }
+        $withOpenForms = array_filter(array_keys($this->approvals + $this->refusals), Str::isUuid(...));
         $lapsed = OrderOverviewReadModel::query()
             ->whereIn('id', $withOpenForms)
             ->where('status', OrderStatus::Lapsed->value)

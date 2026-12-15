@@ -42,10 +42,9 @@ final class OrderQuery implements OrderQueryInterface
 
     public function withSignalValidityEndedAt(DateTimeImmutable $at): array
     {
-        $statuses = [OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Open, OrderStatus::Cancelling];
         $orders = [];
         $ids = OrderOverviewReadModel::query()
-            ->whereIn('status', array_column($statuses, 'value'))
+            ->whereIn('status', [OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Open, OrderStatus::Cancelling])
             ->where('valid_until', '<=', $at->format('Y-m-d H:i:s.uP'))
             ->orderBy('valid_until')
             ->orderBy('id')

@@ -94,6 +94,7 @@ final class SignalValidityEndTest extends TestCase
         $this->signalValidityEnds();
         $this->brokerGateway->confirmCancellations($this->app->make(CommandBusInterface::class));
         $this->brokerGateway->confirmCancellations($this->app->make(CommandBusInterface::class));
+        $this->assertSame(2, $this->recordingJobs(), 'The lapse and the expiry were expected to queue the recording of their signal outcomes once each.');
         $this->recordQueuedSignalOutcomes();
 
         $this->assertSame(['lapsed', 'expired'], [$this->statusOf($lapsingOrderId), $this->statusOf($expiringOrderId)]);
@@ -103,6 +104,66 @@ final class SignalValidityEndTest extends TestCase
         $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $lapsingOrderId)->where('action', 'lapsed')->count());
         $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $expiringOrderId)->where('action', 'cancellation_started')->count());
         $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $expiringOrderId)->where('action', 'expired')->count());
+    }
+
+    public function test_the_logs_and_audit_records_of_a_lapsed_and_an_expired_order_carry_their_identifiers(): void
+    {
+        $this->addOrder('DEMO_B', self::VALID_UNTIL, '35.00');
+        $lapsingOrderId = $this->orderIdOf('DEMO_B');
+        $lapsingSignalId = $this->tradeSignalIdOf($lapsingOrderId);
+        $expiringOrderId = $this->openOrderOf('DEMO_A');
+        $expiringSignalId = $this->tradeSignalIdOf($expiringOrderId);
+        $this->brokerGateway->fillInParts('DEMO_A', 5);
+        $this->brokerGateway->deliverFills($this->app->make(CommandBusInterface::class));
+        $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
+        $log = Log::spy();
+
+        $this->signalValidityEnds();
+        $this->brokerGateway->confirmCancellations($this->app->make(CommandBusInterface::class));
+
+        $chain = ['tradeSignalId' => $expiringSignalId, 'clientOrderId' => 'tm-'.$expiringOrderId, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1'];
+        $this->assertSame([
+            ['lapsed', 'trade-maneuver', '2026-11-10 16:00:00+00', self::sortedByKey(['tradeSignalId' => $lapsingSignalId, 'previousStatus' => 'awaiting_approval'])],
+        ], $this->auditRecordsOf($lapsingOrderId, ['lapsed']));
+        $this->assertSame([
+            ['cancellation_started', 'trade-maneuver', '2026-11-10 16:00:00+00', self::sortedByKey([...$chain, 'reason' => 'end_of_signal_validity'])],
+            ['expired', 'trade-maneuver', '2026-11-10 16:00:00+00', self::sortedByKey([...$chain, 'executedQuantity' => '5'])],
+        ], $this->auditRecordsOf($expiringOrderId, ['cancellation_started', 'expired']));
+        $logChain = ['signalId' => $expiringSignalId, 'orderId' => $expiringOrderId, 'clientOrderId' => 'tm-'.$expiringOrderId, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1'];
+        $log->shouldHaveReceived('info', ['The signal validity of an order not yet submitted ended, so the order lapsed.', ['signalId' => $lapsingSignalId, 'orderId' => $lapsingOrderId, 'previousStatus' => 'awaiting_approval']])->once();
+        $log->shouldHaveReceived('info', ['The cancellation of an open order started.', [...$logChain, 'reason' => 'end_of_signal_validity']])->once();
+        $log->shouldHaveReceived('info', ['An order expired.', [...$logChain, 'executedQuantity' => 5]])->once();
+    }
+
+    /**
+     * @param  list<string>  $actions
+     * @return list<array{string, string, string, array<string, mixed>}> the action, actor, time, and values of each audit record of the order, in order
+     */
+    private function auditRecordsOf(string $orderId, array $actions): array
+    {
+        return DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->whereIn('action', $actions)->orderBy('id')->get()
+            ->map(fn (object $audit): array => [
+                (string) $audit->action,
+                (string) $audit->actor,
+                (string) $audit->occurred_at,
+                self::sortedByKey(json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR)),
+            ])->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private static function sortedByKey(array $values): array
+    {
+        ksort($values);
+
+        return $values;
+    }
+
+    private function tradeSignalIdOf(string $orderId): string
+    {
+        return (string) DB::table('trading_orders')->where('id', $orderId)->value('trade_signal_id');
     }
 
     /**
