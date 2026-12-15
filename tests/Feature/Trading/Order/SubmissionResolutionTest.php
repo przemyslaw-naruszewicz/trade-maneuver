@@ -121,6 +121,30 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_an_order_found_cancelled_by_the_broker_ends_as_cancelled_with_order_cancelled_and_the_executed_quantity(): void
+    {
+        $this->brokerGateway->executeOnAcceptance('DEMO_A', 5);
+        $this->brokerGateway->cancelOrdersOnItsOwn('DEMO_A');
+        $orderId = $this->submittingOrderOf('DEMO_A');
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+
+        $this->uncertainSubmissionsResolve();
+        $this->recordQueuedSignalOutcomes();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('cancelled', $order->status);
+        $this->assertSame('DEMO-BROKER-ORDER-1', $order->broker_order_id);
+        $this->assertSame('partial', $order->execution_progress);
+        $this->assertSame(5, $order->executed_quantity);
+        $this->assertNull($order->cancellation_reason);
+        $this->assertSame('2026-11-09 11:02:00+00', $order->ended_at);
+        $outcome = $this->onlySignalOutcome();
+        $this->assertSame('OrderCancelled', $outcome['outcome']);
+        $this->assertSame(5, $outcome['executedQuantity']);
+        $this->assertSame(['OrderCancelled', 5], array_values((array) DB::table('trading_trade_signals')->where('id', $this->tradeSignalIdOf($orderId))->first(['outcome', 'outcome_executed_quantity'])));
+        $this->assertSubmittedOnce();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, so the order stays submitting.
@@ -177,6 +201,11 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertCount(1, $payloads, 'One signal outcome was expected.');
 
         return json_decode((string) $payloads->first(), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private function tradeSignalIdOf(string $orderId): string
+    {
+        return (string) DB::table('trading_orders')->where('id', $orderId)->value('trade_signal_id');
     }
 
     private function recordingJobs(): int
