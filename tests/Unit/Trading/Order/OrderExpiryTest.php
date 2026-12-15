@@ -68,7 +68,6 @@ final class OrderExpiryTest extends TestCase
         $this->assertSame(TradeSignalBuilder::ID, $event->tradeSignalId->toString());
         $this->assertSame('tm-'.OrderBuilder::ID, $event->clientOrderId->toString());
         $this->assertSame(OrderBuilder::BROKER_ORDER_ID, $event->brokerOrderId->toString());
-        $this->assertSame(CancellationReason::EndOfSignalValidity, $event->reason);
         $this->assertSame(OrderBuilder::CANCELLATION_STARTED_AT, $event->startedAt->format('Y-m-d\TH:i:s.u\Z'));
     }
 

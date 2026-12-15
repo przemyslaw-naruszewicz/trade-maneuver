@@ -146,14 +146,14 @@ final class Order
             OrderStatus::RefusedByOperator, OrderStatus::Rejected, OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
-            'is %s, so it must %shave an end time.',
+            'is %s, so it %s have an end time.',
             $state->status->value,
-            $hasEndTime ? '' : 'not ',
+            self::mustOrMustNot($hasEndTime),
         ));
         self::ensureStored($hasBrokerOrderId === ($state->brokerOrderId !== null), $id, sprintf(
-            'is %s, so it must %shave a broker order identity.',
+            'is %s, so it %s have a broker order identity.',
             $state->status->value,
-            $hasBrokerOrderId ? '' : 'not ',
+            self::mustOrMustNot($hasBrokerOrderId),
         ));
         self::ensureStored(in_array($state->executionProgress, $executionProgresses, true), $id, sprintf(
             'is %s, so its execution progress must be %s.',
@@ -162,9 +162,9 @@ final class Order
         ));
         // A filled order may have a cancellation reason or not, so its rule is null.
         self::ensureStored($cancellationReasonRule === null || $cancellationReasonRule === ($state->cancellationReason !== null), $id, sprintf(
-            'is %s, so it must %shave a cancellation reason.',
+            'is %s, so it %s have a cancellation reason.',
             $state->status->value,
-            $cancellationReasonRule === true ? '' : 'not ',
+            self::mustOrMustNot($cancellationReasonRule === true),
         ));
         $executedUnits = $state->executedQuantity->units();
         self::ensureStored($executedUnits <= $state->quantity->units(), $id, sprintf(
@@ -442,7 +442,7 @@ final class Order
             ));
         }
         $previousStatus = $this->status;
-        if ($previousStatus === OrderStatus::AwaitingApproval || $previousStatus === OrderStatus::Approved) {
+        if (in_array($previousStatus, [OrderStatus::AwaitingApproval, OrderStatus::Approved], true)) {
             $this->status = OrderStatus::Lapsed;
             $this->endedAt = $at;
             $recorder->record(new OrderLapsed($this->id, $this->tradeSignalId, $previousStatus, $at));
@@ -531,6 +531,11 @@ final class Order
     public function hasEnded(): bool
     {
         return $this->endedAt !== null;
+    }
+
+    private static function mustOrMustNot(bool $must): string
+    {
+        return $must ? 'must' : 'must not';
     }
 
     /**

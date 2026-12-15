@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\Trading;
 
 use Brick\Money\Currency;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -18,9 +19,10 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
- * The broker gateway that tests script: it knows only the instruments a test lists, fails the lookups and submissions
- * a test asks it to fail, rejects the orders of the instruments a test names, and reports the fills of the orders of
- * the instruments a test names, completely or in parts.
+ * The broker gateway that tests script: it knows only the instruments a test lists, fails the lookups, submissions,
+ * and cancellation requests a test asks it to fail, rejects the orders of the instruments a test names, reports the
+ * fills of the orders of the instruments a test names, completely or in parts, and confirms the cancellations it was
+ * asked for.
  */
 final class DeterministicBrokerGateway implements BrokerGatewayInterface
 {
@@ -50,6 +52,20 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
 
     /** @var array<string, OrderRejection> by symbol */
     private array $rejectionsBySymbol = [];
+
+    /** @var array<string, int> the executed quantity reported so far, by client order identity */
+    private array $reportedQuantities = [];
+
+    /** @var list<ClientOrderId> */
+    private array $cancellationRequests = [];
+
+    private int $cancellationsToTimeOut = 0;
+
+    /** @var array<string, true> the orders whose cancellation was requested, by client order identity */
+    private array $requestedCancellations = [];
+
+    /** @var array<string, true> the orders whose remainder is cancelled, by client order identity */
+    private array $cancelledOrders = [];
 
     /** @var (callable(): void)|null */
     private $duringNextLookup = null;
@@ -160,20 +176,23 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
      * Reports the fills of the orders it accepted through the command bus, as the broker does, with each order's
      * executed quantity so far. An order filled completely is reported again at each call, as a broker that repeats a
      * report does. An order filled in parts is reported with one more part at each call, and with all of them once
-     * every part is reported.
+     * every part is reported. An order whose remainder is cancelled gets no more fills.
      */
     public function deliverFills(CommandBusInterface $commandBus): void
     {
         foreach ($this->acceptedOrders as $clientOrderId => $order) {
+            if (isset($this->cancelledOrders[$clientOrderId])) {
+                continue;
+            }
             $submission = $order['submission'];
             $symbol = $submission->instrument->symbol();
             if (isset($this->symbolsFilledCompletely[$symbol])) {
-                $commandBus->dispatch(new RecordOrderFillCommand($submission->clientOrderId, ExecutedQuantity::of($submission->quantity->units())));
+                $this->reportFill($commandBus, $submission, $submission->quantity->units());
             } elseif (isset($this->partsBySymbol[$symbol])) {
                 $parts = $this->partsBySymbol[$symbol];
                 $reported = min(($this->reportsOfPartialFills[$clientOrderId] ?? 0) + 1, count($parts));
                 $this->reportsOfPartialFills[$clientOrderId] = $reported;
-                $commandBus->dispatch(new RecordOrderFillCommand($submission->clientOrderId, ExecutedQuantity::of(array_sum(array_slice($parts, 0, $reported)))));
+                $this->reportFill($commandBus, $submission, array_sum(array_slice($parts, 0, $reported)));
             }
         }
     }
@@ -188,18 +207,62 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
         return $this->submissions;
     }
 
-    public function cancelOrder(ClientOrderId $clientOrderId): void {}
-
-    public function timeOutNextCancellations(int $count): void {}
-
-    public function confirmCancellations(CommandBusInterface $commandBus): void {}
+    public function timeOutNextCancellations(int $count): void
+    {
+        $this->cancellationsToTimeOut = $count;
+    }
 
     /**
+     * Records every cancellation request. A scripted timeout leaves the order as it is; otherwise the broker cancels
+     * the remainder of the order when it next reports its cancellations, so fills reported before then still count.
+     */
+    public function cancelOrder(ClientOrderId $clientOrderId): void
+    {
+        $this->cancellationRequests[] = $clientOrderId;
+        if ($this->cancellationsToTimeOut > 0) {
+            $this->cancellationsToTimeOut--;
+
+            throw new BrokerUnavailableException('The broker did not answer the cancellation request in time.');
+        }
+        $this->requestedCancellations[$clientOrderId->toString()] = true;
+    }
+
+    /**
+     * Cancels the remainder of each accepted order whose cancellation was requested and that is not completely filled,
+     * and confirms the cancellation through the command bus, as the broker does, with the quantity it executed for the
+     * order in all. A request for an order filled completely or never accepted changes nothing. It confirms each
+     * cancellation again at each call, as a broker that repeats a report does.
+     */
+    public function confirmCancellations(CommandBusInterface $commandBus): void
+    {
+        foreach (array_keys($this->requestedCancellations) as $clientOrderId) {
+            $order = $this->acceptedOrders[$clientOrderId] ?? null;
+            if ($order !== null && ($this->reportedQuantities[$clientOrderId] ?? 0) < $order['submission']->quantity->units()) {
+                $this->cancelledOrders[$clientOrderId] = true;
+            }
+        }
+        foreach (array_keys($this->cancelledOrders) as $clientOrderId) {
+            $commandBus->dispatch(new RecordOrderCancellationCommand(
+                $this->acceptedOrders[$clientOrderId]['submission']->clientOrderId,
+                ExecutedQuantity::of($this->reportedQuantities[$clientOrderId] ?? 0),
+            ));
+        }
+    }
+
+    /**
+     * Every cancellation request the gateway received, a repeated or failed one included, in the order of receipt.
+     *
      * @return list<ClientOrderId>
      */
     public function cancellationRequests(): array
     {
-        return [];
+        return $this->cancellationRequests;
+    }
+
+    private function reportFill(CommandBusInterface $commandBus, OrderSubmission $submission, int $executedQuantity): void
+    {
+        $this->reportedQuantities[$submission->clientOrderId->toString()] = $executedQuantity;
+        $commandBus->dispatch(new RecordOrderFillCommand($submission->clientOrderId, ExecutedQuantity::of($executedQuantity)));
     }
 
     private static function keyOf(string $symbol, string $mic): string

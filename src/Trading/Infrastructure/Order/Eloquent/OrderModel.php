@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $broker_order_id
  * @property string $execution_progress
  * @property int $executed_quantity
+ * @property string|null $cancellation_reason
  * @property string $direction
  * @property string $instrument_symbol
  * @property string $instrument_mic

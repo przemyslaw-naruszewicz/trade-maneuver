@@ -14,6 +14,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\LimitPriceT
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Dto\OrderStateDto;
+use TradeManeuver\Trading\Domain\Order\Enum\CancellationReason;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
@@ -60,6 +61,7 @@ final class OrderRepository implements OrderRepositoryInterface
         $model->broker_order_id = $state->brokerOrderId?->toString();
         $model->execution_progress = $state->executionProgress->value;
         $model->executed_quantity = $state->executedQuantity->units();
+        $model->cancellation_reason = $state->cancellationReason?->value;
         $model->direction = $state->direction->value;
         $model->instrument_symbol = $state->instrument->symbol();
         $model->instrument_mic = $state->instrument->mic()->code();
@@ -100,7 +102,7 @@ final class OrderRepository implements OrderRepositoryInterface
                 $model->broker_order_id === null ? null : new BrokerOrderId($model->broker_order_id),
                 ExecutionProgress::from($model->execution_progress),
                 ExecutedQuantity::of($model->executed_quantity),
-                null,
+                $model->cancellation_reason === null ? null : CancellationReason::from($model->cancellation_reason),
                 OrderDirection::from($model->direction),
                 new Instrument($model->instrument_symbol, new Mic($model->instrument_mic)),
                 LimitPrice::of($model->limit_price, $model->currency),
@@ -119,8 +121,8 @@ final class OrderRepository implements OrderRepositoryInterface
     }
 
     /**
-     * Writes what a decision, the submission, or execution changes, only while the stored version is still the loaded
-     * one, and increments it.
+     * Writes what a decision, the submission, execution, or the end of signal validity changes, only while the stored
+     * version is still the loaded one, and increments it.
      */
     public function save(Order $order): void
     {
@@ -132,6 +134,7 @@ final class OrderRepository implements OrderRepositoryInterface
             'broker_order_id' => $state->brokerOrderId?->toString(),
             'execution_progress' => $state->executionProgress->value,
             'executed_quantity' => $state->executedQuantity->units(),
+            'cancellation_reason' => $state->cancellationReason?->value,
             'limit_price' => $state->limitPrice->amount(),
             'quantity' => $state->quantity->units(),
             'ended_at' => $state->endedAt?->format(self::TIME_FORMAT),

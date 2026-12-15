@@ -52,8 +52,11 @@ use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOr
 use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommandHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderAcceptedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCancellationStartedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderExpiredAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderFilledAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderLapsedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderPartlyFilledAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRejectedAuditHandler;
@@ -100,8 +103,11 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentCo
 use TradeManeuver\Trading\Domain\Operator\Repository\OperatorRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
+use TradeManeuver\Trading\Domain\Order\Event\OrderCancellationStarted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\Event\OrderExpired;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
@@ -197,6 +203,9 @@ final class TradingServiceProvider extends ServiceProvider
         OrderRejected::class => [OrderRejectedAuditHandler::class],
         OrderPartlyFilled::class => [OrderPartlyFilledAuditHandler::class],
         OrderFilled::class => [OrderFilledAuditHandler::class],
+        OrderLapsed::class => [OrderLapsedAuditHandler::class],
+        OrderCancellationStarted::class => [OrderCancellationStartedAuditHandler::class],
+        OrderExpired::class => [OrderExpiredAuditHandler::class],
         InvestmentConfigurationCreated::class => [InvestmentConfigurationCreatedAuditHandler::class],
         InvestmentConfigurationEdited::class => [InvestmentConfigurationEditedAuditHandler::class],
     ];
@@ -304,8 +313,10 @@ final class TradingServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->callAfterResolving(Schedule::class, $this->scheduleSimulatedBrokerStep(...));
-        $this->callAfterResolving(Schedule::class, $this->scheduleTradingSessionOpening(...));
+        // Registered first, so that an order whose signal validity ended lapses before a run of the same minute could
+        // submit it.
         $this->callAfterResolving(Schedule::class, $this->scheduleSignalValidityEnd(...));
+        $this->callAfterResolving(Schedule::class, $this->scheduleTradingSessionOpening(...));
         $this->loadMigrationsFrom(dirname(__DIR__).'/Resources/Migrations');
         $this->loadRoutesFrom(dirname(__DIR__, 2).'/Ui/Http/routes.php');
         Blade::anonymousComponentPath(resource_path('views/trading/components'), 'trading');

@@ -24,8 +24,11 @@ final class OrderRowPresentationTest extends TestCase
         yield 'refused by the operator' => ['refused_by_operator', 'Refused by the operator', 'status-refused'];
         yield 'submitting' => ['submitting', 'Submitting', 'status-submitting'];
         yield 'open' => ['open', 'Open', 'status-open'];
+        yield 'cancelling' => ['cancelling', 'Cancelling', 'status-cancelling'];
         yield 'filled' => ['filled', 'Filled', 'status-filled'];
+        yield 'expired' => ['expired', 'Expired', 'status-expired'];
         yield 'rejected' => ['rejected', 'Rejected', 'status-rejected'];
+        yield 'lapsed' => ['lapsed', 'Lapsed', 'status-lapsed'];
     }
 
     #[DataProvider('statuses')]

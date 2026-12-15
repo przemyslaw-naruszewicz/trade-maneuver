@@ -124,7 +124,7 @@ final class SignalValidityEndContext implements Context
         Assert::assertArrayNotHasKey('violations', $payload);
     }
 
-    private function orderOf(string $alias): object
+    private function orderOf(string $alias): \stdClass
     {
         return DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->sole();
     }
