@@ -14,6 +14,7 @@ use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
+use TradeManeuver\Trading\Domain\Order\Event\OrderCancelled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
@@ -176,6 +177,67 @@ final class OrderSubmissionResolutionTest extends TestCase
 
         $this->assertEquals($before, $order->state());
         $this->assertSame([], $recorder->events());
+    }
+
+    public function test_an_order_found_cancelled_by_the_broker_ends_as_cancelled_with_the_executed_quantity(): void
+    {
+        $order = OrderBuilder::submitting();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::cancelled(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::of(5)), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+
+        $this->assertTrue($changed);
+        $this->assertTrue($order->hasEnded());
+        $this->assertSame(5, $order->executedQuantity()->units());
+        $state = $order->state();
+        $this->assertSame(OrderStatus::Cancelled, $state->status);
+        $this->assertSame(self::BROKER_ORDER_ID, $state->brokerOrderId?->toString());
+        $this->assertSame(ExecutionProgress::Partial, $state->executionProgress);
+        $this->assertSame(5, $state->executedQuantity->units());
+        $this->assertNull($state->cancellationReason, 'Trade Maneuver did not ask the broker to cancel the order.');
+        $this->assertSame(self::RESOLVED_AT, $state->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
+        $this->assertNull($order->cancellationToRequest(), 'An order the broker cancelled is never cancelled again.');
+        $events = $recorder->events();
+        $this->assertCount(2, $events);
+        [$accepted, $cancelled] = $events;
+        $this->assertInstanceOf(OrderAccepted::class, $accepted);
+        $this->assertSame(self::BROKER_ORDER_ID, $accepted->brokerOrderId->toString());
+        $this->assertInstanceOf(OrderCancelled::class, $cancelled);
+        $this->assertSame(OrderBuilder::ID, $cancelled->id->toString());
+        $this->assertSame(TradeSignalBuilder::ID, $cancelled->tradeSignalId->toString());
+        $this->assertSame('tm-'.OrderBuilder::ID, $cancelled->clientOrderId->toString());
+        $this->assertSame(self::BROKER_ORDER_ID, $cancelled->brokerOrderId->toString());
+        $this->assertSame(5, $cancelled->executedQuantity->units());
+        $this->assertSame(self::RESOLVED_AT, $cancelled->cancelledAt->format('Y-m-d\TH:i:s.u\Z'));
+    }
+
+    public function test_an_order_found_cancelled_by_the_broker_with_no_fill_ends_as_cancelled_with_the_executed_quantity_zero(): void
+    {
+        $order = OrderBuilder::submitting();
+        $recorder = new TestDomainEventRecorder;
+
+        $order->resolveSubmission(OrderStatusAtBroker::cancelled(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::none()), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+
+        $this->assertSame(OrderStatus::Cancelled, $order->state()->status);
+        $this->assertSame(ExecutionProgress::None, $order->state()->executionProgress);
+        $cancelled = $recorder->events()[1] ?? null;
+        $this->assertInstanceOf(OrderCancelled::class, $cancelled);
+        $this->assertSame(0, $cancelled->executedQuantity->units());
+    }
+
+    public function test_an_order_found_cancelled_by_the_broker_with_the_entire_quantity_executed_is_refused(): void
+    {
+        $order = OrderBuilder::submitting();
+        $before = $order->state();
+
+        try {
+            $order->resolveSubmission(OrderStatusAtBroker::cancelled(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::of(95)), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), new TestDomainEventRecorder);
+            $this->fail('A cancellation after the entire quantity was executed was expected to be refused.');
+        } catch (InvalidOrderValueException $refusal) {
+            $this->assertSame('The broker reports the order "'.OrderBuilder::ID.'" cancelled with the executed quantity 95, which leaves nothing of its quantity 95 to cancel.', $refusal->getMessage());
+        }
+
+        $this->assertEquals($before, $order->state());
     }
 
     public function test_an_answer_for_an_order_no_longer_submitting_changes_nothing(): void
