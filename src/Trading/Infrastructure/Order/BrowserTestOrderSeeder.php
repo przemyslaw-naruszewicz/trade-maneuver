@@ -18,6 +18,7 @@ use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome\RecordSignalOutcomeCommand;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\SignalValidityEnd\SignalValidityEndOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
@@ -32,12 +33,13 @@ use TradeManeuver\Trading\Infrastructure\Order\Eloquent\OrderModel;
 /**
  * Creates the data of the orders mockup for the browser tests through the application's use cases: the investment
  * configuration, the orders awaiting approval of three long trade signals of the demo analytics application, the
- * orders of two further trade signals that the browser-test operator approves and refuses, and the orders of three more
- * that the operator approves and the simulated broker fills completely, rejects, and fills partly. bin/e2e runs it on
- * the e2e database after the browser-test operator account. The signal validity of each order ends long after a test
- * run, in the order of the mockup. The e2e environment has no open trading session, so the approved DEMO_A order waits
- * for one, and the seeder submits the orders that the simulated broker fills or rejects through an open calendar of
- * its own.
+ * orders of two further trade signals that the browser-test operator approves and refuses, the orders of three more
+ * that the operator approves and the simulated broker fills completely, rejects, and fills partly, an order that the
+ * simulated broker never fills, and two orders whose signal validity ends a minute after seeding: one lapses and one
+ * expires. bin/e2e runs it on the e2e database after the browser-test operator account. The signal validity of every
+ * other order ends long after a test run, in the order of the mockup. The e2e environment has no open trading session,
+ * so the approved DEMO_A order waits for one, and the seeder submits the orders that reach the simulated broker
+ * through an open calendar of its own.
  */
 final class BrowserTestOrderSeeder extends Seeder
 {
@@ -103,6 +105,37 @@ final class BrowserTestOrderSeeder extends Seeder
 
     private const string PARTLY_FILLED_LIMIT_PRICE = '7.12';
 
+    /**
+     * The trade signal of the lapsed order in orders.html, at the proposed limit price of 10.30 EUR, for 19 units. Its
+     * signal validity ends before the operator decides.
+     *
+     * @var array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}
+     */
+    private const array LAPSED_TRADE_SIGNAL = ['symbol' => 'DEMO_A', 'confidence' => '0.63', 'horizon' => ['sessions' => 5], 'expectedMove' => null, 'referencePrice' => '10.25', 'validFor' => '+1 minute'];
+
+    /**
+     * The trade signal of the expired order in orders.html, whose limit price the operator changes to 6.60 EUR, for
+     * 30 units. Two steps of the simulated broker fill 16 units, and its signal validity ends with the rest open.
+     *
+     * @var array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}
+     */
+    private const array EXPIRED_TRADE_SIGNAL = ['symbol' => 'DEMO_B', 'confidence' => '0.62', 'horizon' => ['sessions' => 10], 'expectedMove' => null, 'referencePrice' => '6.55', 'validFor' => '+1 minute'];
+
+    private const string EXPIRED_LIMIT_PRICE = '6.60';
+
+    /**
+     * The trade signal of the open DEMO_C order in orders.html, whose limit price the operator changes to 27.40 EUR,
+     * for 7 units. The simulated broker never fills an order for DEMO_C.
+     *
+     * @var array{symbol: string, confidence: string, horizon: array{dateIn: string}, expectedMove: null, referencePrice: string, validFor: string}
+     */
+    private const array UNFILLED_TRADE_SIGNAL = ['symbol' => 'DEMO_C', 'confidence' => '0.57', 'horizon' => ['dateIn' => '+3 weeks'], 'expectedMove' => null, 'referencePrice' => '27.30', 'validFor' => '+36 hours'];
+
+    private const string UNFILLED_LIMIT_PRICE = '27.40';
+
+    /** The time after seeding at which the seeder lets the signal validity of the lapsed and expired orders end. */
+    private const string SIGNAL_VALIDITY_ENDS_AFTER = '+1 minute';
+
     public function __construct(
         private readonly CommandBusInterface $commandBus,
         private readonly TradeSignalIntakeOrchestrator $intakeOrchestrator,
@@ -144,6 +177,8 @@ final class BrowserTestOrderSeeder extends Seeder
         // would skip the trade signal, which then has its signal outcome.
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand(new OrderId($refusedOrderId)));
 
+        $this->seedOrdersWhoseSignalValidityEnds($operatorId, $seededAt, $container);
+
         $filledOrderId = $this->approvedOrderOf(self::FILLED_TRADE_SIGNAL, self::FILLED_LIMIT_PRICE, $operatorId, $seededAt);
         $rejectedOrderId = $this->approvedOrderOf(self::REJECTED_TRADE_SIGNAL, self::REJECTED_LIMIT_PRICE, $operatorId, $seededAt);
         $partlyFilledOrderId = $this->approvedOrderOf(self::PARTLY_FILLED_TRADE_SIGNAL, self::PARTLY_FILLED_LIMIT_PRICE, $operatorId, $seededAt);
@@ -153,6 +188,40 @@ final class BrowserTestOrderSeeder extends Seeder
         $this->simulatedBrokerStep->advance();
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($filledOrderId));
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($rejectedOrderId));
+    }
+
+    /**
+     * Seeds the lapsed DEMO_A order, the expired DEMO_B order, and the open DEMO_C order. Neither a queue worker nor the
+     * scheduler runs in the e2e environment, so the seeder submits the DEMO_B and DEMO_C orders, runs two steps of the
+     * simulated broker, raises the time event "signal validity ends" once the signal validity of the DEMO_A and DEMO_B
+     * orders has ended, runs the step that confirms the cancellation, and records the signal outcomes. The end of
+     * signal validity is the only time that the seeder moves forward, through a clock of its own, which it then removes.
+     */
+    private function seedOrdersWhoseSignalValidityEnds(string $operatorId, DateTimeImmutable $seededAt, Container $container): void
+    {
+        $lapsedOrderId = new OrderId($this->orderOf(self::LAPSED_TRADE_SIGNAL, $seededAt));
+        $expiredOrderId = $this->approvedOrderOf(self::EXPIRED_TRADE_SIGNAL, self::EXPIRED_LIMIT_PRICE, $operatorId, $seededAt);
+        $unfilledOrderId = $this->approvedOrderOf(self::UNFILLED_TRADE_SIGNAL, self::UNFILLED_LIMIT_PRICE, $operatorId, $seededAt);
+        $this->submitDuringAnOpenTradingSession([$expiredOrderId, $unfilledOrderId], $container);
+        $this->simulatedBrokerStep->advance();
+        $this->simulatedBrokerStep->advance();
+
+        $signalValidityEnded = $seededAt->modify(self::SIGNAL_VALIDITY_ENDS_AFTER);
+        $container->instance(ClockInterface::class, new readonly class($signalValidityEnded) implements ClockInterface
+        {
+            public function __construct(private DateTimeImmutable $now) {}
+
+            public function now(): DateTimeImmutable
+            {
+                return $this->now;
+            }
+        });
+        $container->make(SignalValidityEndOrchestrator::class)->endSignalValidityOfOrders();
+        $container->make(SimulatedBrokerStep::class)->advance();
+        $this->commandBus->dispatch(new RecordSignalOutcomeCommand($lapsedOrderId));
+        $this->commandBus->dispatch(new RecordSignalOutcomeCommand($expiredOrderId));
+        // A failure fails the whole seeding, so the clock is removed only after a successful run.
+        $container->forgetInstance(ClockInterface::class);
     }
 
     /**
@@ -187,7 +256,7 @@ final class BrowserTestOrderSeeder extends Seeder
      * Receives and evaluates a trade signal, lets the operator approve its order at the new limit price, and returns
      * the ID of the order.
      *
-     * @param  array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}  $tradeSignal
+     * @param  array{symbol: string, confidence: string, horizon: array{sessions: int}|array{dateIn: string}, expectedMove: null, referencePrice: string, validFor: string}  $tradeSignal
      */
     private function approvedOrderOf(array $tradeSignal, string $limitPrice, string $operatorId, DateTimeImmutable $seededAt): OrderId
     {
