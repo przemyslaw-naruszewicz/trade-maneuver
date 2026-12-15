@@ -14,6 +14,7 @@ use TradeManeuver\Trading\Application\Order\Query\OrderQueryInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 
@@ -23,7 +24,8 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
  * submitting for longer than the grace period whose backoff allows another query, it asks the broker for the order's
  * status by its client order identity with no lock held, then sends one command that records the answer in its own
  * transaction. It never submits an order again. When the broker does not know the order or does not answer, the order
- * stays submitting, and its status is queried again after a wait that grows with each failed resolution.
+ * stays submitting, and its status is queried again after a wait that grows with each failed resolution; so does an
+ * order whose answer contradicts it, which does not keep the step from resolving the orders after it.
  */
 final readonly class SubmissionResolutionOrchestrator
 {
@@ -66,6 +68,16 @@ final readonly class SubmissionResolutionOrchestrator
         }
         try {
             $resolved = $this->commandBus->dispatch(new RecordOrderStatusAtBrokerCommand($order->id, $statusAtBroker));
+        } catch (InvalidOrderValueException $contradiction) {
+            $this->recordFailedResolution(
+                'The broker\'s answer to the status query contradicts an order whose submission is uncertain. The order stays submitting, and its status is queried again later.',
+                $order,
+                $backoff,
+                $now,
+                $contradiction,
+            );
+
+            return;
         } catch (OrderChangedConcurrentlyException) {
             // Another run or a fill changed the order at the same moment; the next run sees the result.
             $this->logger->info('Another operation changed the order at the same time, so the next run of the submission resolution handles it.', [
