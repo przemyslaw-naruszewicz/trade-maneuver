@@ -6,6 +6,7 @@ namespace TradeManeuver\Trading\Ui\Livewire;
 
 use DateTimeZone;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -27,7 +28,8 @@ use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 /**
  * The orders screen: the orders awaiting approval with their approve and refuse forms, then the other non-terminal
  * orders and the terminal ones. The open forms and what the operator typed in them are the component's state, so an
- * update keeps them while the lists around them change.
+ * update keeps them while the lists around them change. An update closes the form of an order that lapsed because its
+ * signal validity ended, and says so.
  */
 #[Layout('trading.components.layouts.panel')]
 #[Title('Orders')]
@@ -40,6 +42,8 @@ final class Orders extends Component
     private const string TERMINAL_ORDERS_PAGE = 'terminal';
 
     public const string ALREADY_DECIDED = 'This order was already decided in another tab, so nothing changed. The list below shows its current status.';
+
+    public const string ORDER_LAPSED = 'Signal validity ended, so this order lapsed and your decision was not applied. The list below shows its current status.';
 
     public const string UNKNOWN_ORDER = 'This order does not exist, so nothing changed.';
 
@@ -103,7 +107,7 @@ final class Orders extends Component
         } catch (SignalValidityEndedException) {
             $this->notice = self::SIGNAL_VALIDITY_ENDED;
         } catch (OrderAlreadyDecidedException) {
-            $this->notice = self::ALREADY_DECIDED;
+            $this->notice = $this->alreadyDecidedNoticeOf($orderId);
         } catch (UnknownOrderException) {
             $this->notice = self::UNKNOWN_ORDER;
         }
@@ -120,7 +124,7 @@ final class Orders extends Component
         try {
             $commandBus->dispatch(new RefuseOrderCommand($orderId, $this->operatorId(), $note === '' ? null : $note));
         } catch (OrderAlreadyDecidedException) {
-            $this->notice = self::ALREADY_DECIDED;
+            $this->notice = $this->alreadyDecidedNoticeOf($orderId);
         } catch (UnknownOrderException) {
             $this->notice = self::UNKNOWN_ORDER;
         }
@@ -129,6 +133,7 @@ final class Orders extends Component
 
     public function render(ClockInterface $clock, TradingSessionCalendarInterface $tradingSessionCalendar): View
     {
+        $this->closeFormsOfLapsedOrders();
         $now = $clock->now();
         // The time of this render is the time of the last successful update that the browser shows.
         $updatedAt = $now->setTimezone(new DateTimeZone('UTC'))->format('H:i:s');
@@ -156,6 +161,33 @@ final class Orders extends Component
             'terminalPageName' => self::TERMINAL_ORDERS_PAGE,
             'updatedAt' => $updatedAt,
         ]);
+    }
+
+    private function closeFormsOfLapsedOrders(): void
+    {
+        // A form opened for an identity that is not an order's stays open until the decision says so.
+        $withOpenForms = array_values(array_filter(array_map(strval(...), array_keys($this->approvals + $this->refusals)), Str::isUuid(...)));
+        if ($withOpenForms === []) {
+            return;
+        }
+        $lapsed = OrderOverviewReadModel::query()
+            ->whereIn('id', $withOpenForms)
+            ->where('status', OrderStatus::Lapsed->value)
+            ->pluck('id');
+        foreach ($lapsed as $orderId) {
+            $this->close((string) $orderId);
+            $this->notice = self::ORDER_LAPSED;
+        }
+    }
+
+    /**
+     * The message about a decision on an order that is no longer awaiting approval: one that lapsed says so.
+     */
+    private function alreadyDecidedNoticeOf(string $orderId): string
+    {
+        $lapsed = OrderOverviewReadModel::query()->whereKey($orderId)->where('status', OrderStatus::Lapsed->value)->exists();
+
+        return $lapsed ? self::ORDER_LAPSED : self::ALREADY_DECIDED;
     }
 
     private function operatorId(): string
