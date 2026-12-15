@@ -17,6 +17,7 @@ use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
@@ -169,6 +170,33 @@ final class SubmissionResolutionTest extends TestCase
                 'nextQueryAt' => $nextQueryAt,
             ]])->once();
         }
+        $this->assertSubmittedOnce();
+    }
+
+    public function test_an_order_whose_status_query_fails_stays_submitting_until_a_later_query_finds_it(): void
+    {
+        $orderId = $this->submittingOrderOf('DEMO_A');
+        $signalId = $this->tradeSignalIdOf($orderId);
+        $this->brokerGateway->timeOutNextStatusQueries(1);
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+        $log = Log::spy();
+
+        $this->uncertainSubmissionsResolve();
+
+        $this->assertSame('submitting', $this->statusOf($orderId));
+        $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The broker did not answer the status query of an order whose submission is uncertain. The order stays submitting, and its status is queried again later.'
+            && $context['signalId'] === $signalId
+            && $context['orderId'] === $orderId
+            && $context['clientOrderId'] === 'tm-'.$orderId
+            && $context['failedResolutions'] === 1
+            && $context['nextQueryAt'] === '2026-11-09T11:02:30+00:00'
+            && $context['exception'] instanceof BrokerUnavailableException)->once();
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:03:00Z'));
+        $this->uncertainSubmissionsResolve();
+
+        $this->assertSame('open', $this->statusOf($orderId));
+        $this->assertSame(['tm-'.$orderId, 'tm-'.$orderId], $this->statusQueries());
         $this->assertSubmittedOnce();
     }
 
