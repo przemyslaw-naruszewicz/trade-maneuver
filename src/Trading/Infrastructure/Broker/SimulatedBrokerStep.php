@@ -59,7 +59,11 @@ final readonly class SimulatedBrokerStep
     {
         $this->orders()
             ->where('status', self::OPEN)
-            ->where('behavior', SimulatedOrderBehavior::FillCompletely->value)
+            ->where(fn (Builder $orders) => $orders
+                ->where('behavior', SimulatedOrderBehavior::FillCompletely->value)
+                ->orWhere(fn (Builder $lost) => $lost
+                    ->where('behavior', SimulatedOrderBehavior::LoseSubmissionResponse->value)
+                    ->whereNotNull('found_by_status_query_at')))
             ->update([
                 'status' => self::FILLED,
                 'executed_quantity' => $this->connection->raw('quantity'),

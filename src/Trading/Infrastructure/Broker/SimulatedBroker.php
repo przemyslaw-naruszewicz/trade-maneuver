@@ -117,6 +117,9 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
         } catch (QueryException $exception) {
             throw new BrokerUnavailableException('The simulated broker could not record the order.', previous: $exception);
         }
+        if ($behavior === SimulatedOrderBehavior::LoseSubmissionResponse) {
+            throw new BrokerUnavailableException('The response of the simulated broker to the submission was lost.');
+        }
         if ($order->status === self::REJECTED) {
             return new OrderRejection(self::REJECTION_REASON);
         }
@@ -145,13 +148,17 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
 
     /**
      * Answers with the status of the simulated order and the quantity executed for it, which includes fills that its
-     * step has not delivered yet; an order it does not hold is unknown to it.
+     * step has not delivered yet; an order it does not hold is unknown to it. It marks the order found, which lets an
+     * order whose submission response it lost fill.
      *
      * @throws BrokerUnavailableException when the simulated broker cannot read its orders
      */
     public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker
     {
         try {
+            $this->orders()->where('client_order_id', $clientOrderId->toString())->whereNull('found_by_status_query_at')->update([
+                'found_by_status_query_at' => $this->clock->now()->format(self::TIME_FORMAT),
+            ]);
             /** @var object{broker_order_id: string, status: string, executed_quantity: int}|null $order */
             $order = $this->orders()->where('client_order_id', $clientOrderId->toString())->first(['broker_order_id', 'status', 'executed_quantity']);
         } catch (QueryException $exception) {
