@@ -80,3 +80,62 @@ for (const theme of ['light', 'dark']) {
         }
     });
 }
+
+// BrowserTestOrderSeeder also creates the expired DEMO_B order of orders.html: approved with the limit price 6.60 EUR
+// for 30 units, of which two steps of the simulated broker fill 16 before its signal validity ends and the simulated
+// broker cancels the rest.
+for (const theme of ['light', 'dark']) {
+    test(`the status badge and execution progress of the expired DEMO_B row match orders.html in the ${theme} theme`, async ({ page }) => {
+        await storeTheme(page, theme);
+        await page.goto('/orders');
+
+        const row = 'tr:has(.status-expired)';
+        const cell = (column) => page.locator(`${row} > td:nth-child(${column})`);
+        await expect(cell(1)).toHaveText('DEMO_BDEMO');
+        await expect(cell(2)).toHaveText('Expired');
+        await expect(cell(3)).toHaveText('Partial, 16 of 30');
+        await expect(cell(4)).toHaveText('6.60 EUR');
+        for (const selector of [`${row} .status-expired`, `${row} .meter`]) {
+            await expectToMatchMockup(page, 'orders.html', { theme, selector, pinned: true });
+        }
+    });
+}
+
+// BrowserTestOrderSeeder also creates the lapsed DEMO_A order of orders.html, at the proposed limit price of 10.30 EUR
+// for 19 units, whose signal validity ends before the operator decides.
+for (const theme of ['light', 'dark']) {
+    test(`the status badge and execution progress of the lapsed DEMO_A row match orders.html in the ${theme} theme`, async ({ page }) => {
+        await storeTheme(page, theme);
+        await page.goto('/orders');
+
+        const row = 'tr:has(.status-lapsed)';
+        const cell = (column) => page.locator(`${row} > td:nth-child(${column})`);
+        await expect(cell(1)).toHaveText('DEMO_ADEMO');
+        await expect(cell(2)).toHaveText('Lapsed');
+        await expect(cell(3)).toHaveText('None, 0 of 19');
+        await expect(cell(4)).toHaveText('10.30 EUR');
+        for (const selector of [`${row} .status-lapsed`, `${row} .meter`]) {
+            await expectToMatchMockup(page, 'orders.html', { theme, selector, pinned: true });
+        }
+    });
+}
+
+// BrowserTestOrderSeeder also creates the open DEMO_C order of orders.html, approved with the limit price 27.40 EUR for
+// 7 units, which the simulated broker never fills. The selector picks the open row with no executed units on both
+// pages.
+for (const theme of ['light', 'dark']) {
+    test(`the status badge and execution progress of the open DEMO_C row with no fill match orders.html in the ${theme} theme`, async ({ page }) => {
+        await storeTheme(page, theme);
+        await page.goto('/orders');
+
+        const row = 'tr:has(.status-open):not(:has(.meter-fill))';
+        const cell = (column) => page.locator(`${row} > td:nth-child(${column})`);
+        await expect(cell(1)).toHaveText('DEMO_CDEMO');
+        await expect(cell(2)).toHaveText('Open');
+        await expect(cell(3)).toHaveText('None, 0 of 7');
+        await expect(cell(4)).toHaveText('27.40 EUR');
+        for (const selector of [`${row} .status-open`, `${row} .meter`]) {
+            await expectToMatchMockup(page, 'orders.html', { theme, selector, pinned: true });
+        }
+    });
+}
