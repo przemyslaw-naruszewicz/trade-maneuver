@@ -88,14 +88,17 @@ final readonly class SubmissionResolutionOrchestrator
 
             return;
         }
-        if (! $resolved) {
-            $this->recordFailedResolution(
-                'The broker does not know an order whose submission is uncertain. The order stays submitting, and its status is queried again later.',
-                $order,
-                $backoff,
-                $now,
-            );
+        if ($resolved) {
+            $this->store->forget($order->id);
+
+            return;
         }
+        $this->recordFailedResolution(
+            'The broker does not know an order whose submission is uncertain. The order stays submitting, and its status is queried again later.',
+            $order,
+            $backoff,
+            $now,
+        );
     }
 
     private function recordFailedResolution(string $message, OrderDto $order, ?SubmissionResolutionBackoff $backoff, DateTimeImmutable $now, ?Throwable $exception = null): void

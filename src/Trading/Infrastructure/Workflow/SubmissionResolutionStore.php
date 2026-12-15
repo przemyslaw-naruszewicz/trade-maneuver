@@ -39,4 +39,9 @@ final readonly class SubmissionResolutionStore implements SubmissionResolutionSt
             'next_query_at' => $backoff->nextQueryAt->format('Y-m-d H:i:s.uP'),
         ], ['order_id'], ['failed_resolutions', 'next_query_at']);
     }
+
+    public function forget(OrderId $orderId): void
+    {
+        $this->connection->table(self::TABLE)->where('order_id', $orderId->toString())->delete();
+    }
 }
