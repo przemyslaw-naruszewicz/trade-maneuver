@@ -21,6 +21,7 @@ use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\RecordSignalOutcomeJob;
 
@@ -358,6 +359,31 @@ final class SubmissionResolutionTest extends TestCase
             'clientOrderId' => 'tm-'.$lapsingOrderId,
             'previousStatus' => 'submitting',
         ]])->once();
+        $this->assertEachOrderSubmittedOnce(2);
+    }
+
+    public function test_an_answer_that_contradicts_the_order_keeps_it_submitting_with_backoff_and_does_not_stop_the_step_from_resolving_later_orders(): void
+    {
+        $this->brokerGateway->executeOnAcceptance('DEMO_A', 12);
+        $this->brokerGateway->cancelOrdersOnItsOwn('DEMO_A');
+        $contradictedOrderId = $this->submittingOrderOf('DEMO_A');
+        $contradictedSignalId = $this->tradeSignalIdOf($contradictedOrderId);
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:00:01Z'));
+        $laterOrderId = $this->submittingOrderOf('DEMO_B');
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:02:01Z'));
+        $log = Log::spy();
+
+        $this->uncertainSubmissionsResolve();
+
+        $this->assertSame(['submitting', 'open'], [$this->statusOf($contradictedOrderId), $this->statusOf($laterOrderId)]);
+        $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The broker\'s answer to the status query contradicts an order whose submission is uncertain. The order stays submitting, and its status is queried again later.'
+            && $context['signalId'] === $contradictedSignalId
+            && $context['orderId'] === $contradictedOrderId
+            && $context['clientOrderId'] === 'tm-'.$contradictedOrderId
+            && $context['failedResolutions'] === 1
+            && $context['nextQueryAt'] === '2026-11-09T11:02:31+00:00'
+            && $context['exception'] instanceof InvalidOrderValueException)->once();
+        $this->assertSame(1, DB::table('trading_submission_resolutions')->where('order_id', $contradictedOrderId)->value('failed_resolutions'));
         $this->assertEachOrderSubmittedOnce(2);
     }
 
