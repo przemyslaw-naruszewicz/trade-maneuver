@@ -19,3 +19,21 @@ Feature: End of signal validity
     Then the order of the trade signal "purchase" is lapsed
     And the trade signal "purchase" ends with one SignalDeclined outcome with the reason "SignalExpired"
     And the broker received no order
+
+  Scenario: An approved order waiting for a trading session lapses when signal validity ends before the session opens
+    Given the broker lists the instrument "DEMO_A" as available, quoted in "EUR"
+    And "demo-analytics" delivers the trade signal "purchase" with "referencePrice.amount" set to "10.00"
+    And Trade Maneuver evaluates the trade signal "purchase"
+    And the only trading session of the exchange "DEMO" opens at "2026-11-10T17:00:00Z" and closes at "2026-11-10T21:00:00Z"
+    And the time is "2026-11-09T11:00:00Z"
+    And the operator approves the order of the trade signal "purchase" with the new limit price "10.38" EUR
+    And Trade Maneuver submits the order of the trade signal "purchase"
+    And the order of the trade signal "purchase" stays approved
+    When the time is "2026-11-10T16:00:00Z"
+    And the scheduled time event "signal validity ends" runs
+    And Trade Maneuver records the signal outcome of the trade signal "purchase"
+    And the time is "2026-11-10T17:00:00Z"
+    And the scheduled time event "a trading session opens" runs
+    Then the order of the trade signal "purchase" is lapsed
+    And the trade signal "purchase" ends with one SignalDeclined outcome with the reason "SignalExpired"
+    And the broker received no order
