@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
+use Tests\Feature\Trading\Order\Support\OrderChangedOnSave;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
@@ -22,6 +23,7 @@ use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
+use TradeManeuver\Trading\Domain\Order\Repository\OrderRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\RecordSignalOutcomeJob;
 
@@ -386,6 +388,26 @@ final class SubmissionResolutionTest extends TestCase
             && $context['exception'] instanceof InvalidOrderValueException)->once();
         $this->assertSame(1, DB::table('trading_submission_resolutions')->where('order_id', $contradictedOrderId)->value('failed_resolutions'));
         $this->assertEachOrderSubmittedOnce(2);
+    }
+
+    public function test_an_order_another_operation_changed_while_its_answer_was_recorded_is_left_to_the_next_run_without_backoff(): void
+    {
+        $orderId = $this->submittingOrderOf('DEMO_A');
+        $signalId = $this->tradeSignalIdOf($orderId);
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+        $this->app->extend(OrderRepositoryInterface::class, fn (OrderRepositoryInterface $orders): OrderRepositoryInterface => new OrderChangedOnSave($orders));
+        $log = Log::spy();
+
+        $this->uncertainSubmissionsResolve();
+
+        $this->assertSame('submitting', $this->statusOf($orderId));
+        $log->shouldHaveReceived('info', ['Another operation changed the order at the same time, so the next run of the submission resolution handles it.', [
+            'signalId' => $signalId,
+            'orderId' => $orderId,
+            'clientOrderId' => 'tm-'.$orderId,
+        ]])->once();
+        $log->shouldNotHaveReceived('error');
+        $this->assertSame(0, DB::table('trading_submission_resolutions')->count(), 'A concurrent change was expected not to count as a failed resolution.');
     }
 
     /**
