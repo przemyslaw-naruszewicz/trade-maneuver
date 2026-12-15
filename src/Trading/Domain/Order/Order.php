@@ -63,6 +63,7 @@ final class Order
         private OrderQuantity $quantity,
         private readonly OrderSettings $settings,
         private readonly DateTimeImmutable $createdAt,
+        private ?DateTimeImmutable $submissionStartedAt,
         private ?DateTimeImmutable $endedAt,
         private readonly int $version,
     ) {}
@@ -106,6 +107,7 @@ final class Order
             $quantity,
             $settings,
             $createdAt,
+            null,
             null,
             1,
         );
@@ -194,6 +196,7 @@ final class Order
             $state->quantity,
             $state->settings,
             $state->createdAt,
+            $state->submissionStartedAt,
             $state->endedAt,
             $state->version,
         );
@@ -243,6 +246,7 @@ final class Order
             $this->quantity,
             $this->settings,
             $this->createdAt,
+            $this->submissionStartedAt,
             $this->endedAt,
             $this->version,
         );

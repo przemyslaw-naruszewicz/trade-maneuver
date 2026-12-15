@@ -114,6 +114,7 @@ final class OrderRepository implements OrderRepositoryInterface
                     new BrokerageAccount($model->brokerage_account),
                 ),
                 new DateTimeImmutable($model->created_at),
+                null,
                 $model->ended_at === null ? null : new DateTimeImmutable($model->ended_at),
                 $model->version,
             ),

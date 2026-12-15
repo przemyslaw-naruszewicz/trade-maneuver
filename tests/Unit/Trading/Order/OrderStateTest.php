@@ -38,6 +38,9 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 
 final class OrderStateTest extends TestCase
 {
+    /** Stands for the submission start time that the status of a stored state implies. */
+    private const string SUBMISSION_START_OF_THE_STATUS = 'of the status';
+
     public function test_the_state_is_a_detached_copy(): void
     {
         $order = OrderBuilder::awaitingApproval();
@@ -388,6 +391,57 @@ final class OrderStateTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{OrderStatus, ?string, ?string, ExecutionProgress, int, ?CancellationReason, ?string}>
+     */
+    public static function storedSubmissionStartsTheOrderProduces(): iterable
+    {
+        $reason = CancellationReason::EndOfSignalValidity;
+        yield 'approved without a submission start time' => [OrderStatus::Approved, null, null, ExecutionProgress::None, 0, null, null];
+        yield 'submitting since its submission started' => [OrderStatus::Submitting, null, null, ExecutionProgress::None, 0, null, OrderBuilder::SUBMITTED_AT];
+        yield 'expired with a submission start time' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason, OrderBuilder::SUBMITTED_AT];
+        yield 'lapsed before its submission started' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::None, 0, null, null];
+        yield 'lapsed while submitting' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::None, 0, null, OrderBuilder::SUBMITTED_AT];
+    }
+
+    #[DataProvider('storedSubmissionStartsTheOrderProduces')]
+    public function test_a_stored_submission_start_time_the_order_produces_rebuilds(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity, ?CancellationReason $cancellationReason, ?string $submissionStartedAt): void
+    {
+        $state = self::storedExecutionState($status, $endedAt, $brokerOrderId, $executionProgress, $executedQuantity, $cancellationReason, $submissionStartedAt);
+
+        $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), $state);
+
+        $this->assertEquals($state, $rebuilt->state());
+    }
+
+    /**
+     * @return iterable<string, array{OrderStatus, ?string, ?string, ExecutionProgress, int, ?CancellationReason, ?string, string}>
+     */
+    public static function storedSubmissionStartsTheOrderNeverProduces(): iterable
+    {
+        $order = 'The stored order "'.OrderBuilder::ID.'"';
+        $reason = CancellationReason::EndOfSignalValidity;
+        $startedAt = OrderBuilder::SUBMITTED_AT;
+        yield 'awaiting approval with a submission start time' => [OrderStatus::AwaitingApproval, null, null, ExecutionProgress::None, 0, null, $startedAt, $order.' is awaiting_approval, so it must not have a submission start time.'];
+        yield 'approved with a submission start time' => [OrderStatus::Approved, null, null, ExecutionProgress::None, 0, null, $startedAt, $order.' is approved, so it must not have a submission start time.'];
+        yield 'refused by the operator with a submission start time' => [OrderStatus::RefusedByOperator, '2026-11-09T11:00:00Z', null, ExecutionProgress::None, 0, null, $startedAt, $order.' is refused_by_operator, so it must not have a submission start time.'];
+        yield 'submitting without a submission start time' => [OrderStatus::Submitting, null, null, ExecutionProgress::None, 0, null, null, $order.' is submitting, so it must have a submission start time.'];
+        yield 'open without a submission start time' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, null, null, $order.' is open, so it must have a submission start time.'];
+        yield 'cancelling without a submission start time' => [OrderStatus::Cancelling, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason, null, $order.' is cancelling, so it must have a submission start time.'];
+        yield 'filled without a submission start time' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, null, null, $order.' is filled, so it must have a submission start time.'];
+        yield 'expired without a submission start time' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason, null, $order.' is expired, so it must have a submission start time.'];
+        yield 'rejected without a submission start time' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::None, 0, null, null, $order.' is rejected, so it must have a submission start time.'];
+    }
+
+    #[DataProvider('storedSubmissionStartsTheOrderNeverProduces')]
+    public function test_a_stored_submission_start_time_the_order_never_produces_is_refused(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity, ?CancellationReason $cancellationReason, ?string $submissionStartedAt, string $message): void
+    {
+        $this->expectException(InvalidOrderStateException::class);
+        $this->expectExceptionMessage($message);
+
+        Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedExecutionState($status, $endedAt, $brokerOrderId, $executionProgress, $executedQuantity, $cancellationReason, $submissionStartedAt));
+    }
+
+    /**
      * The state of the order awaiting approval from the builder, with another status and end time.
      */
     private static function storedState(OrderStatus $status, ?string $endedAt): OrderStateDto
@@ -397,11 +451,23 @@ final class OrderStateTest extends TestCase
 
     /**
      * The state of the order awaiting approval from the builder, whose quantity is 98, with another status, end
-     * time, broker order identity, execution progress, and cancellation reason.
+     * time, broker order identity, execution progress, cancellation reason, and submission start time. Unless given,
+     * the submission start time is that of the builder for a status that only a submitted order reaches.
      */
-    private static function storedExecutionState(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity, ?CancellationReason $cancellationReason = null): OrderStateDto
-    {
+    private static function storedExecutionState(
+        OrderStatus $status,
+        ?string $endedAt,
+        ?string $brokerOrderId,
+        ExecutionProgress $executionProgress,
+        int $executedQuantity,
+        ?CancellationReason $cancellationReason = null,
+        ?string $submissionStartedAt = self::SUBMISSION_START_OF_THE_STATUS,
+    ): OrderStateDto {
         $state = OrderBuilder::awaitingApproval()->state();
+        if ($submissionStartedAt === self::SUBMISSION_START_OF_THE_STATUS) {
+            $submitted = ! in_array($status, [OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::RefusedByOperator, OrderStatus::Lapsed], true);
+            $submissionStartedAt = $submitted ? OrderBuilder::SUBMITTED_AT : null;
+        }
 
         return new OrderStateDto(
             $state->tradeSignalId,
@@ -417,6 +483,7 @@ final class OrderStateTest extends TestCase
             $state->quantity,
             $state->settings,
             $state->createdAt,
+            $submissionStartedAt === null ? null : new DateTimeImmutable($submissionStartedAt),
             $endedAt === null ? null : new DateTimeImmutable($endedAt),
             $state->version,
         );
