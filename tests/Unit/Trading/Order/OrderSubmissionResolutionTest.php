@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Trading\Order;
+
+use DateTimeImmutable;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Trading\Order\Support\OrderBuilder;
+use Tests\Unit\Trading\Support\TestDomainEventRecorder;
+use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
+use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
+use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
+use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
+use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
+
+/**
+ * The broker's answer to a status query for a submitting order, whose submission outcome is uncertain. The order of
+ * the builder has the quantity 95, and its signal validity ends at 2026-11-10T16:00:00Z.
+ */
+final class OrderSubmissionResolutionTest extends TestCase
+{
+    private const string RESOLVED_AT = '2026-11-09T11:05:00.250000Z';
+
+    private const string AFTER_SIGNAL_VALIDITY = '2026-11-10T16:05:00.250000Z';
+
+    private const string BROKER_ORDER_ID = 'DEMO-BROKER-ORDER-7';
+
+    public function test_an_order_found_open_and_partly_filled_becomes_open_with_the_broker_order_identity_and_its_execution_progress(): void
+    {
+        $order = OrderBuilder::submitting();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::open(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::of(5)), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+
+        $this->assertTrue($changed);
+        $state = $order->state();
+        $this->assertSame(OrderStatus::Open, $state->status);
+        $this->assertSame(self::BROKER_ORDER_ID, $state->brokerOrderId?->toString());
+        $this->assertSame(ExecutionProgress::Partial, $state->executionProgress);
+        $this->assertSame(5, $state->executedQuantity->units());
+        $this->assertSame(95, $state->quantity->units());
+        $this->assertNull($state->endedAt, 'An open order has not ended.');
+        $this->assertSame(OrderBuilder::SUBMITTED_AT, $state->submissionStartedAt?->format('Y-m-d\TH:i:s\Z'));
+        $events = $recorder->events();
+        $this->assertCount(2, $events);
+        [$accepted, $partlyFilled] = $events;
+        $this->assertInstanceOf(OrderAccepted::class, $accepted);
+        $this->assertSame(OrderBuilder::ID, $accepted->id->toString());
+        $this->assertSame(TradeSignalBuilder::ID, $accepted->tradeSignalId->toString());
+        $this->assertSame('tm-'.OrderBuilder::ID, $accepted->clientOrderId->toString());
+        $this->assertSame(self::BROKER_ORDER_ID, $accepted->brokerOrderId->toString());
+        $this->assertSame(self::RESOLVED_AT, $accepted->acceptedAt->format('Y-m-d\TH:i:s.u\Z'));
+        $this->assertInstanceOf(OrderPartlyFilled::class, $partlyFilled);
+        $this->assertSame(OrderBuilder::ID, $partlyFilled->id->toString());
+        $this->assertSame('tm-'.OrderBuilder::ID, $partlyFilled->clientOrderId->toString());
+        $this->assertSame(self::BROKER_ORDER_ID, $partlyFilled->brokerOrderId->toString());
+        $this->assertSame(5, $partlyFilled->executedQuantity->units());
+        $this->assertSame(self::RESOLVED_AT, $partlyFilled->filledAt->format('Y-m-d\TH:i:s.u\Z'));
+    }
+
+    public function test_an_order_found_open_with_no_fill_becomes_open_with_no_execution_progress_and_records_only_its_acceptance(): void
+    {
+        $order = OrderBuilder::submitting();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::open(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::none()), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+
+        $this->assertTrue($changed);
+        $this->assertSame(OrderStatus::Open, $order->state()->status);
+        $this->assertSame(ExecutionProgress::None, $order->state()->executionProgress);
+        $this->assertSame(0, $order->state()->executedQuantity->units());
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(OrderAccepted::class, $events[0]);
+    }
+
+    public function test_an_order_found_open_after_its_signal_validity_ended_becomes_open_and_does_not_lapse(): void
+    {
+        $order = OrderBuilder::submitting();
+
+        $order->resolveSubmission(OrderStatusAtBroker::open(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::none()), self::validUntil(), new DateTimeImmutable(self::AFTER_SIGNAL_VALIDITY), new TestDomainEventRecorder);
+
+        $this->assertSame(OrderStatus::Open, $order->state()->status, 'An order the broker holds goes through cancelling at the end of signal validity instead.');
+        $this->assertFalse($order->hasEnded());
+    }
+
+    public function test_an_answer_for_an_order_no_longer_submitting_changes_nothing(): void
+    {
+        $order = OrderBuilder::open();
+        $before = $order->state();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::open(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::of(5)), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+
+        $this->assertFalse($changed);
+        $this->assertEquals($before, $order->state());
+        $this->assertSame([], $recorder->events());
+    }
+
+    private static function validUntil(): DateTimeImmutable
+    {
+        return new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL);
+    }
+}

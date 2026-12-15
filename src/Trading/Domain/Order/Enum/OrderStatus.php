@@ -23,4 +23,5 @@ enum OrderStatus: string
     case Rejected = 'rejected';
     case Expired = 'expired';
     case Lapsed = 'lapsed';
+    case Cancelled = 'cancelled';
 }

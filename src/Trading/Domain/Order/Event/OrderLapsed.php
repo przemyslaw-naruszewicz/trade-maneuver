@@ -6,6 +6,7 @@ namespace TradeManeuver\Trading\Domain\Order\Event;
 
 use DateTimeImmutable;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
@@ -20,5 +21,6 @@ final readonly class OrderLapsed
         public TradeSignalId $tradeSignalId,
         public OrderStatus $previousStatus,
         public DateTimeImmutable $lapsedAt,
+        public ?ClientOrderId $clientOrderId,
     ) {}
 }

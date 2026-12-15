@@ -38,6 +38,7 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
@@ -151,6 +152,7 @@ final class Order
             OrderStatus::RefusedByOperator => [true, false, [ExecutionProgress::None], false, false],
             OrderStatus::Rejected => [true, false, [ExecutionProgress::None], false, true],
             OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false, null],
+            OrderStatus::Cancelled => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial, ExecutionProgress::Complete], null, null],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it %s have an end time.',
@@ -461,7 +463,7 @@ final class Order
         if (in_array($previousStatus, [OrderStatus::AwaitingApproval, OrderStatus::Approved], true)) {
             $this->status = OrderStatus::Lapsed;
             $this->endedAt = $at;
-            $recorder->record(new OrderLapsed($this->id, $this->tradeSignalId, $previousStatus, $at));
+            $recorder->record(new OrderLapsed($this->id, $this->tradeSignalId, $previousStatus, $at, null));
 
             return true;
         }
@@ -539,6 +541,14 @@ final class Order
         ));
 
         return true;
+    }
+
+    /**
+     * Records the broker's answer to a status query for a submitting order.
+     */
+    public function resolveSubmission(OrderStatusAtBroker $statusAtBroker, DateTimeImmutable $validUntil, DateTimeImmutable $at, DomainEventRecorderInterface $recorder): bool
+    {
+        return false;
     }
 
     /**

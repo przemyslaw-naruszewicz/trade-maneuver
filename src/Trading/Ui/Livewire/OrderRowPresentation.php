@@ -87,6 +87,7 @@ final readonly class OrderRowPresentation
             OrderStatus::Expired => ['Expired', 'status-expired'],
             OrderStatus::Rejected => ['Rejected', 'status-rejected'],
             OrderStatus::Lapsed => ['Lapsed', 'status-lapsed'],
+            OrderStatus::Cancelled => ['Cancelled', 'status-cancelled'],
         };
     }
 
