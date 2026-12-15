@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Application\Order\Query;
 
+use DateTimeImmutable;
 use TradeManeuver\Trading\Application\Order\Query\Dto\OrderDto;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 
 /**
- * Reads orders for the submission workflow without loading the aggregate. What it returns may be stale, so a command
- * still decides on the order itself.
+ * Reads orders for the submission workflow and the time event "signal validity ends" without loading the aggregate.
+ * What it returns may be stale, so a command still decides on the order itself.
  */
 interface OrderQueryInterface
 {
@@ -26,4 +27,13 @@ interface OrderQueryInterface
      * @return list<OrderDto>
      */
     public function approved(): array;
+
+    /**
+     * The orders whose signal validity ended at the time and that the end of signal validity still changes or asks the
+     * broker to cancel: those awaiting approval, approved, open, or cancelling. A submitting order is not among them,
+     * because the broker's answer to its submission decides it first.
+     *
+     * @return list<OrderId>
+     */
+    public function withSignalValidityEndedAt(DateTimeImmutable $at): array;
 }

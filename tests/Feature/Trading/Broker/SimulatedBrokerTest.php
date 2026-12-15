@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Trading\CapturingCommandBus;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -132,14 +133,14 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertSame($accepted->toString(), $repeated->toString());
     }
 
-    public function test_the_shipped_catalogue_fills_an_order_for_demo_a_completely_at_its_limit_price_and_leaves_an_instrument_without_a_behavior_open(): void
+    public function test_the_shipped_catalogue_fills_an_order_for_demo_a_completely_at_its_limit_price_and_leaves_an_order_for_demo_c_open(): void
     {
         $gateway = $this->gateway();
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_A'));
         $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_C'));
         $commandBus = new CapturingCommandBus;
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertEquals([new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(19))], $commandBus->commands);
         $orders = DB::table('simulated_broker_orders')->orderBy('client_order_id')->get(['client_order_id', 'status', 'executed_quantity', 'fill_price']);
@@ -155,7 +156,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
 
         $result = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D', 9));
         $commandBus = new CapturingCommandBus;
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertEquals(new OrderRejection('The simulated broker rejects every order for this instrument.'), $result);
         $this->assertSame([], $commandBus->commands);
@@ -168,11 +169,11 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 28));
         $commandBus = new CapturingCommandBus;
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
         $this->assertSame([12, 'open', '10.38'], self::simulatedOrder());
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
         $this->assertSame([16, 'open', '10.38'], self::simulatedOrder());
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertSame([16, 'open', '10.38'], self::simulatedOrder(), 'The remainder was expected to stay open.');
         $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
@@ -188,9 +189,9 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 13));
         $commandBus = new CapturingCommandBus;
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
         $this->assertSame([12, 'open', '10.38'], self::simulatedOrder());
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertSame([12, 'open', '10.38'], self::simulatedOrder());
         $this->assertEquals([new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(12))], $commandBus->commands);
@@ -201,19 +202,93 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $gateway = $this->gateway();
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 13));
         $commandBus = new CapturingCommandBus;
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
         $this->travel(1)->seconds();
         $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_B', 28));
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertSame([12, 12], DB::table('simulated_broker_orders')->orderBy('accepted_at')->pluck('executed_quantity')->all());
+    }
+
+    public function test_the_shipped_catalogue_accepts_an_order_for_demo_c_and_never_fills_it(): void
+    {
+        $catalogue = config('trading.simulated_broker.instruments');
+        $this->assertIsArray($catalogue);
+        $demoC = array_values(array_filter($catalogue, fn (array $entry): bool => $entry['symbol'] === 'DEMO_C'));
+        $gateway = $this->gateway();
+        $commandBus = new CapturingCommandBus;
+
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame('never_fill', $demoC[0]['behavior'] ?? null);
+        $this->assertSame([0, 'open', null], self::simulatedOrder());
+        $this->assertSame([], $commandBus->commands);
+    }
+
+    /**
+     * @return iterable<string, array{string, int, int, int}>
+     */
+    public static function endingsOfTheCatalogue(): iterable
+    {
+        yield 'DEMO_B, with the partial quantity' => ['DEMO_B', 30, 2, 16];
+        yield 'DEMO_C, with quantity zero' => ['DEMO_C', 7, 2, 0];
+    }
+
+    #[DataProvider('endingsOfTheCatalogue')]
+    public function test_the_shipped_catalogue_lets_an_order_for_the_instrument_expire_with_the_executed_quantity(string $symbol, int $quantity, int $stepsBeforeCancellation, int $executedQuantity): void
+    {
+        $gateway = $this->gateway();
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, $symbol, $quantity));
+        for ($step = 0; $step < $stepsBeforeCancellation; $step++) {
+            $this->deliverBrokerReports($gateway, $commandBus);
+        }
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame([$executedQuantity, 'cancelled', $executedQuantity === 0 ? null : '10.38'], self::simulatedOrder());
+        $confirmations = array_values(array_filter($commandBus->commands, fn (object $command): bool => $command instanceof RecordOrderCancellationCommand));
+        $this->assertEquals([new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::of($executedQuantity))], $confirmations, 'The cancellation was expected to be confirmed once.');
+    }
+
+    public function test_a_cancellation_whose_confirmation_failed_is_confirmed_by_the_next_step_and_does_not_hold_up_the_other_confirmations(): void
+    {
+        $gateway = $this->gateway();
+        $first = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $second = ClientOrderId::of(new OrderId(self::SECOND_ORDER_ID));
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+        $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_C', 7));
+        $gateway->cancelOrder($first);
+        $this->travel(1)->seconds();
+        $gateway->cancelOrder($second);
+        $commandBus = new CapturingCommandBus;
+        $commandBus->failNextCommands(1);
+        $log = Log::spy();
+
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->assertEquals([new RecordOrderCancellationCommand($second, ExecutedQuantity::none())], $commandBus->commands, 'The confirmation that did not fail was expected to be delivered.');
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([
+            new RecordOrderCancellationCommand($second, ExecutedQuantity::none()),
+            new RecordOrderCancellationCommand($first, ExecutedQuantity::none()),
+        ], $commandBus->commands);
+        $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The simulated broker could not confirm a cancellation. The next step confirms it again.'
+            && $context['clientOrderId'] === 'tm-'.self::FIRST_ORDER_ID
+            && is_string($context['brokerOrderId'])
+            && $context['exception']->getMessage() === CapturingCommandBus::FAILURE)->once();
     }
 
     public function test_a_catalogue_entry_with_an_unknown_behavior_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, fill_partly, reject.');
+        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, fill_partly, never_fill, reject.');
 
         $this->simulatedBrokerWith([['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'DEMO_X']]);
     }
@@ -224,8 +299,8 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
         $commandBus = new CapturingCommandBus;
 
-        $this->deliverFills($gateway, $commandBus);
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertCount(1, $commandBus->commands, 'The fill was expected to be delivered once.');
     }
@@ -239,9 +314,9 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $commandBus->failNextCommands(1);
         $log = Log::spy();
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
         $this->assertCount(1, $commandBus->commands, 'The fill whose delivery did not fail was expected to be delivered.');
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertEqualsCanonicalizing([
             new RecordOrderFillCommand(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)), ExecutedQuantity::of(19)),
@@ -269,7 +344,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         return $this->app->make(BrokerGatewayInterface::class);
     }
 
-    protected function deliverFills(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void
+    protected function deliverBrokerReports(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void
     {
         $this->app->instance(CommandBusInterface::class, $commandBus);
         $this->app->make(SimulatedBrokerStep::class)->advance();

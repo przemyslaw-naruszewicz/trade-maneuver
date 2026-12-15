@@ -9,13 +9,17 @@ use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Dto\OrderStateDto;
+use TradeManeuver\Trading\Domain\Order\Enum\CancellationReason;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
+use TradeManeuver\Trading\Domain\Order\Event\OrderCancellationStarted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\Event\OrderExpired;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
@@ -26,6 +30,7 @@ use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderTransitionException
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
+use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityNotEndedException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
@@ -51,6 +56,7 @@ final class Order
         private ?BrokerOrderId $brokerOrderId,
         private ExecutionProgress $executionProgress,
         private ExecutedQuantity $executedQuantity,
+        private ?CancellationReason $cancellationReason,
         private readonly OrderDirection $direction,
         private readonly Instrument $instrument,
         private LimitPrice $limitPrice,
@@ -93,6 +99,7 @@ final class Order
             null,
             ExecutionProgress::None,
             ExecutedQuantity::none(),
+            null,
             OrderDirection::Buy,
             $instrument,
             $limitPrice,
@@ -120,34 +127,44 @@ final class Order
 
     /**
      * Rebuilds a stored order without recording domain events. Only a terminal status has an end time, only an order
-     * the broker accepted has a broker order identity, only an open order has partial execution progress, and only a
-     * filled order has complete execution progress. The execution progress matches the executed quantity.
+     * the broker accepted and did not reject has a broker order identity, only an open, cancelling, or expired order
+     * has partial execution progress, and only a filled order has complete execution progress. The execution progress
+     * matches the executed quantity. Only an order that has been cancelling has a cancellation reason: a cancelling or
+     * expired order always has one, and an order filled while cancelling keeps it.
      *
      * @throws InvalidOrderStateException when the stored state is one the order's behavior never produces
      */
     public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
         // A status without an arm in this match fails PHPStan, so a new status states what it has.
-        [$hasEndTime, $hasBrokerOrderId, $executionProgresses] = match ($state->status) {
-            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, [ExecutionProgress::None]],
-            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial]],
-            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete]],
-            OrderStatus::RefusedByOperator, OrderStatus::Rejected => [true, false, [ExecutionProgress::None]],
+        [$hasEndTime, $hasBrokerOrderId, $executionProgresses, $cancellationReasonRule] = match ($state->status) {
+            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, [ExecutionProgress::None], false],
+            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], false],
+            OrderStatus::Cancelling => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], true],
+            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete], null],
+            OrderStatus::Expired => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial], true],
+            OrderStatus::RefusedByOperator, OrderStatus::Rejected, OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
-            'is %s, so it must %shave an end time.',
+            'is %s, so it %s have an end time.',
             $state->status->value,
-            $hasEndTime ? '' : 'not ',
+            self::mustOrMustNot($hasEndTime),
         ));
         self::ensureStored($hasBrokerOrderId === ($state->brokerOrderId !== null), $id, sprintf(
-            'is %s, so it must %shave a broker order identity.',
+            'is %s, so it %s have a broker order identity.',
             $state->status->value,
-            $hasBrokerOrderId ? '' : 'not ',
+            self::mustOrMustNot($hasBrokerOrderId),
         ));
         self::ensureStored(in_array($state->executionProgress, $executionProgresses, true), $id, sprintf(
             'is %s, so its execution progress must be %s.',
             $state->status->value,
             implode(' or ', array_column($executionProgresses, 'value')),
+        ));
+        // A filled order may have a cancellation reason or not, so its rule is null.
+        self::ensureStored($cancellationReasonRule === null || $cancellationReasonRule === ($state->cancellationReason !== null), $id, sprintf(
+            'is %s, so it %s have a cancellation reason.',
+            $state->status->value,
+            self::mustOrMustNot($cancellationReasonRule === true),
         ));
         $executedUnits = $state->executedQuantity->units();
         self::ensureStored($executedUnits <= $state->quantity->units(), $id, sprintf(
@@ -170,6 +187,7 @@ final class Order
             $state->brokerOrderId,
             $state->executionProgress,
             $state->executedQuantity,
+            $state->cancellationReason,
             $state->direction,
             $state->instrument,
             $state->limitPrice,
@@ -218,6 +236,7 @@ final class Order
             $this->brokerOrderId,
             $this->executionProgress,
             $this->executedQuantity,
+            $this->cancellationReason,
             $this->direction,
             $this->instrument,
             $this->limitPrice,
@@ -355,36 +374,30 @@ final class Order
     }
 
     /**
-     * Records the executed quantity that the broker reports for an open order after a fill, counted from the start of
-     * its execution. A report of no more than the executed quantity already recorded, such as a fill reported again or
-     * reported after a later one, changes nothing. A fill of part of the quantity makes the execution progress partial,
-     * keeps the order open, and records `OrderPartlyFilled`. A fill of the entire quantity completes the execution
-     * progress, ends the order as filled, and records `OrderFilled`.
+     * Records the executed quantity that the broker reports for an open or cancelling order after a fill, counted from
+     * the start of its execution. A report of no more than the executed quantity already recorded, such as a fill
+     * reported again or reported after a later one, changes nothing. A fill of part of the quantity makes the execution
+     * progress partial, keeps the order's status, and records `OrderPartlyFilled`. A fill of the entire quantity
+     * completes the execution progress, ends the order as filled, also while it is cancelling, and records
+     * `OrderFilled`.
      *
      * @return bool whether the report changed the order
      *
      * @throws InvalidOrderValueException when the executed quantity exceeds the order quantity
-     * @throws InvalidOrderTransitionException when the order is not open
+     * @throws InvalidOrderTransitionException when the order is neither open nor cancelling
      */
     public function recordFill(ExecutedQuantity $executedQuantity, DateTimeImmutable $filledAt, DomainEventRecorderInterface $recorder): bool
     {
+        $this->ensureWithinQuantity($executedQuantity);
         $units = $executedQuantity->units();
-        if ($units > $this->quantity->units()) {
-            throw new InvalidOrderValueException(sprintf(
-                'The executed quantity %d exceeds the quantity %d of the order "%s".',
-                $units,
-                $this->quantity->units(),
-                $this->id->toString(),
-            ));
-        }
         if ($units <= $this->executedQuantity->units()) {
             return false;
         }
-        // Only an order the broker accepted has a broker order identity, and an accepted order that is no longer open
-        // has its entire quantity executed, which the check above already answered.
-        if ($this->brokerOrderId === null) {
+        // Only an order the broker accepted has a broker order identity.
+        $brokerOrderId = $this->brokerOrderId;
+        if (($this->status !== OrderStatus::Open && $this->status !== OrderStatus::Cancelling) || $brokerOrderId === null) {
             throw new InvalidOrderTransitionException(sprintf(
-                'Only an open order can be filled, and the order "%s" is %s.',
+                'Only an open or cancelling order can be filled, and the order "%s" is %s.',
                 $this->id->toString(),
                 $this->status->value,
             ));
@@ -396,22 +409,117 @@ final class Order
                 $this->id,
                 $this->tradeSignalId,
                 ClientOrderId::of($this->id),
-                $this->brokerOrderId,
+                $brokerOrderId,
                 $executedQuantity,
                 $filledAt,
             ));
 
             return true;
         }
-        $this->status = OrderStatus::Filled;
-        $this->endedAt = $filledAt;
-        $recorder->record(new OrderFilled(
+        $this->endAsFilled($brokerOrderId, $filledAt, $recorder);
+
+        return true;
+    }
+
+    /**
+     * The time event "signal validity ends" for the order. An order awaiting approval or approved was never submitted,
+     * so it lapses, a terminal status, and records `OrderLapsed`. An open order is cancelling, with the cancellation
+     * reason "end of signal validity", until the broker confirms the cancellation of its remainder, and records
+     * `OrderCancellationStarted`. An order that is submitting, already cancelling, or has ended changes nothing.
+     *
+     * @return bool whether it changed the order
+     *
+     * @throws SignalValidityNotEndedException when the signal validity has not ended at the time given
+     */
+    public function endSignalValidity(DateTimeImmutable $validUntil, DateTimeImmutable $at, DomainEventRecorderInterface $recorder): bool
+    {
+        if ($at < $validUntil) {
+            throw new SignalValidityNotEndedException(sprintf(
+                'The signal validity of the order "%s" ends at %s, so it has not ended at %s.',
+                $this->id->toString(),
+                $validUntil->format(DATE_ATOM),
+                $at->format(DATE_ATOM),
+            ));
+        }
+        $previousStatus = $this->status;
+        if (in_array($previousStatus, [OrderStatus::AwaitingApproval, OrderStatus::Approved], true)) {
+            $this->status = OrderStatus::Lapsed;
+            $this->endedAt = $at;
+            $recorder->record(new OrderLapsed($this->id, $this->tradeSignalId, $previousStatus, $at));
+
+            return true;
+        }
+        // Only an order the broker accepted has a broker order identity.
+        $brokerOrderId = $this->brokerOrderId;
+        if ($previousStatus !== OrderStatus::Open || $brokerOrderId === null) {
+            return false;
+        }
+        $this->status = OrderStatus::Cancelling;
+        $this->cancellationReason = CancellationReason::EndOfSignalValidity;
+        $recorder->record(new OrderCancellationStarted(
             $this->id,
             $this->tradeSignalId,
             ClientOrderId::of($this->id),
-            $this->brokerOrderId,
-            $executedQuantity,
-            $filledAt,
+            $brokerOrderId,
+            CancellationReason::EndOfSignalValidity,
+            $at,
+        ));
+
+        return true;
+    }
+
+    /**
+     * The client order identity under which the broker is asked to cancel the order while it is cancelling, also again
+     * when an earlier request failed; null for an order in any other status.
+     */
+    public function cancellationToRequest(): ?ClientOrderId
+    {
+        return $this->status === OrderStatus::Cancelling ? ClientOrderId::of($this->id) : null;
+    }
+
+    /**
+     * Records the broker's confirmation that it cancelled the remainder of a cancelling order, with the quantity the
+     * broker executed for the order in all, which ends the order as expired and records `OrderExpired`. The executed
+     * quantity is the larger of the one confirmed and the one already recorded, so a fill reported before the
+     * confirmation is never lost. When the broker executed the entire quantity, the order ends as filled instead and
+     * records `OrderFilled`. A confirmation repeated after the order ended changes nothing.
+     *
+     * @return bool whether the confirmation changed the order
+     *
+     * @throws InvalidOrderValueException when the executed quantity exceeds the order quantity
+     * @throws InvalidOrderTransitionException when the order is not cancelling and did not end after cancelling
+     */
+    public function confirmCancellation(ExecutedQuantity $executedQuantity, DateTimeImmutable $cancelledAt, DomainEventRecorderInterface $recorder): bool
+    {
+        if ($this->cancellationReason !== null && $this->hasEnded()) {
+            return false;
+        }
+        $brokerOrderId = $this->brokerOrderId;
+        if ($this->status !== OrderStatus::Cancelling || $brokerOrderId === null) {
+            throw new InvalidOrderTransitionException(sprintf(
+                'Only a cancelling order can have its cancellation confirmed, and the order "%s" is %s.',
+                $this->id->toString(),
+                $this->status->value,
+            ));
+        }
+        $this->ensureWithinQuantity($executedQuantity);
+        $units = max($executedQuantity->units(), $this->executedQuantity->units());
+        $this->executedQuantity = ExecutedQuantity::of($units);
+        $this->executionProgress = ExecutionProgress::of($units, $this->quantity->units());
+        if ($this->executionProgress === ExecutionProgress::Complete) {
+            $this->endAsFilled($brokerOrderId, $cancelledAt, $recorder);
+
+            return true;
+        }
+        $this->status = OrderStatus::Expired;
+        $this->endedAt = $cancelledAt;
+        $recorder->record(new OrderExpired(
+            $this->id,
+            $this->tradeSignalId,
+            ClientOrderId::of($this->id),
+            $brokerOrderId,
+            $this->executedQuantity,
+            $cancelledAt,
         ));
 
         return true;
@@ -425,6 +533,11 @@ final class Order
         return $this->endedAt !== null;
     }
 
+    private static function mustOrMustNot(bool $must): string
+    {
+        return $must ? 'must' : 'must not';
+    }
+
     /**
      * @throws InvalidOrderStateException
      */
@@ -432,6 +545,38 @@ final class Order
     {
         if (! $consistent) {
             throw new InvalidOrderStateException(sprintf('The stored order "%s" %s', $id->toString(), $inconsistency));
+        }
+    }
+
+    /**
+     * Ends an order whose entire quantity the broker executed as filled, and records `OrderFilled`.
+     */
+    private function endAsFilled(BrokerOrderId $brokerOrderId, DateTimeImmutable $filledAt, DomainEventRecorderInterface $recorder): void
+    {
+        $this->status = OrderStatus::Filled;
+        $this->endedAt = $filledAt;
+        $recorder->record(new OrderFilled(
+            $this->id,
+            $this->tradeSignalId,
+            ClientOrderId::of($this->id),
+            $brokerOrderId,
+            $this->executedQuantity,
+            $filledAt,
+        ));
+    }
+
+    /**
+     * @throws InvalidOrderValueException when the executed quantity exceeds the order quantity
+     */
+    private function ensureWithinQuantity(ExecutedQuantity $executedQuantity): void
+    {
+        if ($executedQuantity->units() > $this->quantity->units()) {
+            throw new InvalidOrderValueException(sprintf(
+                'The executed quantity %d exceeds the quantity %d of the order "%s".',
+                $executedQuantity->units(),
+                $this->quantity->units(),
+                $this->id->toString(),
+            ));
         }
     }
 

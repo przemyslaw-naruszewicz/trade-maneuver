@@ -36,8 +36,12 @@ use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\Res
 use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommand;
+use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommand;
@@ -48,8 +52,11 @@ use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOr
 use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommandHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderAcceptedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCancellationStartedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderExpiredAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderFilledAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderLapsedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderPartlyFilledAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRejectedAuditHandler;
@@ -87,6 +94,7 @@ use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignal
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\SignalValidityEnd\SignalValidityEndOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
 use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
@@ -95,8 +103,11 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\Repository\InvestmentCo
 use TradeManeuver\Trading\Domain\Operator\Repository\OperatorRepositoryInterface;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
+use TradeManeuver\Trading\Domain\Order\Event\OrderCancellationStarted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\Event\OrderExpired;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
@@ -160,6 +171,8 @@ final class TradingServiceProvider extends ServiceProvider
         RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
         RecordOrderRejectionCommand::class => RecordOrderRejectionCommandHandler::class,
         RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
+        EndOrderSignalValidityCommand::class => EndOrderSignalValidityCommandHandler::class,
+        RecordOrderCancellationCommand::class => RecordOrderCancellationCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
         EvaluateTradeSignalValidityAndDirectionCommand::class => EvaluateTradeSignalValidityAndDirectionCommandHandler::class,
@@ -190,6 +203,9 @@ final class TradingServiceProvider extends ServiceProvider
         OrderRejected::class => [OrderRejectedAuditHandler::class],
         OrderPartlyFilled::class => [OrderPartlyFilledAuditHandler::class],
         OrderFilled::class => [OrderFilledAuditHandler::class],
+        OrderLapsed::class => [OrderLapsedAuditHandler::class],
+        OrderCancellationStarted::class => [OrderCancellationStartedAuditHandler::class],
+        OrderExpired::class => [OrderExpiredAuditHandler::class],
         InvestmentConfigurationCreated::class => [InvestmentConfigurationCreatedAuditHandler::class],
         InvestmentConfigurationEdited::class => [InvestmentConfigurationEditedAuditHandler::class],
     ];
@@ -297,6 +313,9 @@ final class TradingServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->callAfterResolving(Schedule::class, $this->scheduleSimulatedBrokerStep(...));
+        // Registered first, so that an order whose signal validity ended lapses before a run of the same minute could
+        // submit it.
+        $this->callAfterResolving(Schedule::class, $this->scheduleSignalValidityEnd(...));
         $this->callAfterResolving(Schedule::class, $this->scheduleTradingSessionOpening(...));
         $this->loadMigrationsFrom(dirname(__DIR__).'/Resources/Migrations');
         $this->loadRoutesFrom(dirname(__DIR__, 2).'/Ui/Http/routes.php');
@@ -366,6 +385,18 @@ final class TradingServiceProvider extends ServiceProvider
     {
         $schedule->call(fn () => $this->app->make(OrderSubmissionOrchestrator::class)->submitWaitingOrders())
             ->name('trading:trading-session-opens')
+            ->everyMinute()
+            ->withoutOverlapping();
+    }
+
+    /**
+     * The scheduler raises the time event "signal validity ends" every minute. A run still going when the next one is
+     * due makes the next one skip.
+     */
+    private function scheduleSignalValidityEnd(Schedule $schedule): void
+    {
+        $schedule->call(fn () => $this->app->make(SignalValidityEndOrchestrator::class)->endSignalValidityOfOrders())
+            ->name('trading:signal-validity-ends')
             ->everyMinute()
             ->withoutOverlapping();
     }

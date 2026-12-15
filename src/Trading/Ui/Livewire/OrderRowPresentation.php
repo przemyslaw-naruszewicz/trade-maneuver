@@ -82,8 +82,11 @@ final readonly class OrderRowPresentation
             OrderStatus::RefusedByOperator => ['Refused by the operator', 'status-refused'],
             OrderStatus::Submitting => ['Submitting', 'status-submitting'],
             OrderStatus::Open => ['Open', 'status-open'],
+            OrderStatus::Cancelling => ['Cancelling', 'status-cancelling'],
             OrderStatus::Filled => ['Filled', 'status-filled'],
+            OrderStatus::Expired => ['Expired', 'status-expired'],
             OrderStatus::Rejected => ['Rejected', 'status-rejected'],
+            OrderStatus::Lapsed => ['Lapsed', 'status-lapsed'],
         };
     }
 

@@ -17,6 +17,7 @@ use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Order;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
@@ -39,6 +40,8 @@ final class OrderBuilder
     public const string ACCEPTED_AT = '2026-11-09T11:00:02Z';
 
     public const string BROKER_ORDER_ID = 'DEMO-BROKER-ORDER-1';
+
+    public const string CANCELLATION_STARTED_AT = '2026-11-10T16:00:00.250000Z';
 
     public static function settings(string $orderAmount = '1000.00', string $limitPriceTolerance = '2.00'): OrderSettings
     {
@@ -99,6 +102,20 @@ final class OrderBuilder
     {
         $order = self::submitting($id);
         $order->accept(new BrokerOrderId(self::BROKER_ORDER_ID), new DateTimeImmutable(self::ACCEPTED_AT), new TestDomainEventRecorder);
+
+        return $order;
+    }
+
+    /**
+     * The open order, with the executed quantity given, cancelling because its signal validity ended.
+     */
+    public static function cancelling(int $executedQuantity = 0, string $id = self::ID): Order
+    {
+        $order = self::open($id);
+        if ($executedQuantity > 0) {
+            $order->recordFill(ExecutedQuantity::of($executedQuantity), new DateTimeImmutable(self::ACCEPTED_AT), new TestDomainEventRecorder);
+        }
+        $order->endSignalValidity(new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::CANCELLATION_STARTED_AT), new TestDomainEventRecorder);
 
         return $order;
     }

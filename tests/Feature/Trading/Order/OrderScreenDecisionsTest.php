@@ -13,6 +13,9 @@ use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommand;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Ui\Livewire\Orders;
 
 /**
@@ -33,6 +36,8 @@ final class OrderScreenDecisionsTest extends TestCase
     private const string UNKNOWN_ORDER = 'This order does not exist, so nothing changed.';
 
     private const string SIGNAL_VALIDITY_ENDED = 'The signal validity of this order has ended, so it can no longer be approved. Nothing changed.';
+
+    private const string ORDER_LAPSED = 'Signal validity ended, so this order lapsed and your decision was not applied. The list below shows its current status.';
 
     protected function setUp(): void
     {
@@ -105,6 +110,51 @@ final class OrderScreenDecisionsTest extends TestCase
 
         $screen->assertSeeText(self::SIGNAL_VALIDITY_ENDED)->assertDontSeeText(self::ALREADY_DECIDED);
         $this->assertSame('awaiting_approval', $this->statusOf($demoA));
+    }
+
+    public function test_when_an_order_lapses_while_its_approve_form_is_open_the_next_render_closes_the_form_and_shows_the_message(): void
+    {
+        $demoA = $this->orderIdOf('DEMO_A');
+        $screen = $this->screen()->call('openApproval', $demoA)->set('approvals.'.$demoA, '10.60');
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T16:00:00Z'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new EndOrderSignalValidityCommand(new OrderId($demoA)));
+        $screen->call('$refresh');
+
+        $this->assertSame('lapsed', $this->statusOf($demoA));
+        $screen->assertSet('approvals', [])
+            ->assertDontSeeHtml('aria-label="Approve the order for DEMO_A"')
+            ->assertSeeText(self::ORDER_LAPSED)
+            ->assertSeeHtml('role="alert"')
+            ->assertSeeHtml('<span class="status status-lapsed">Lapsed</span>');
+    }
+
+    public function test_when_an_order_lapses_while_its_refuse_form_is_open_the_next_render_closes_the_form_and_keeps_the_form_of_another_order(): void
+    {
+        $demoA = $this->orderIdOf('DEMO_A');
+        $demoB = $this->orderIdOf('DEMO_B');
+        $screen = $this->screen()->call('openRefusal', $demoA)->call('openApproval', $demoB)->set('approvals.'.$demoB, '10.60');
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T16:00:00Z'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new EndOrderSignalValidityCommand(new OrderId($demoA)));
+        $screen->call('$refresh');
+
+        $screen->assertSet('refusals', [])
+            ->assertSet('approvals.'.$demoB, '10.60')
+            ->assertSeeText(self::ORDER_LAPSED);
+    }
+
+    public function test_a_decision_on_an_order_that_lapsed_shows_that_the_decision_was_not_applied(): void
+    {
+        $demoA = $this->orderIdOf('DEMO_A');
+        $screen = $this->screen()->call('openApproval', $demoA)->call('openRefusal', $demoA);
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T16:00:00Z'));
+        $this->app->make(CommandBusInterface::class)->dispatch(new EndOrderSignalValidityCommand(new OrderId($demoA)));
+
+        $screen->call('refuse', $demoA);
+
+        $screen->assertSeeText(self::ORDER_LAPSED)->assertDontSeeText(self::ALREADY_DECIDED);
+        $this->assertSame('lapsed', $this->statusOf($demoA));
     }
 
     public function test_an_approval_at_a_limit_price_that_leaves_zero_quantity_keeps_the_form_open_with_its_message(): void

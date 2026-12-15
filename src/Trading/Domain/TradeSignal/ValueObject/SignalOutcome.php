@@ -11,8 +11,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\Enum\SignalOutcomeType;
 
 /**
  * The terminal result of processing a trade signal. Its identity and time stay the same whenever it is reported again.
- * A signal rejection lists its contract violations, a signal decline gives its reason, and an order fill the executed
- * quantity; an order rejection has none of these.
+ * A signal rejection lists its contract violations, a signal decline gives its reason, and an order fill and an order
+ * expiry the executed quantity; an order rejection has none of these.
  */
 final readonly class SignalOutcome
 {
@@ -43,5 +43,10 @@ final readonly class SignalOutcome
     public static function orderFilled(SignalOutcomeId $id, ExecutedQuantity $executedQuantity, DateTimeImmutable $occurredAt): self
     {
         return new self($id, SignalOutcomeType::OrderFilled, $occurredAt, null, null, $executedQuantity);
+    }
+
+    public static function orderExpired(SignalOutcomeId $id, ExecutedQuantity $executedQuantity, DateTimeImmutable $occurredAt): self
+    {
+        return new self($id, SignalOutcomeType::OrderExpired, $occurredAt, null, null, $executedQuantity);
     }
 }

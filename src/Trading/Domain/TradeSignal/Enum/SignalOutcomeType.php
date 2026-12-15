@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Domain\TradeSignal\Enum;
 
 /**
- * The kinds of signal outcome reached so far; the end of signal validity and cancellation add the others.
+ * The kinds of signal outcome reached so far; cancellation by the operator adds the last one.
  */
 enum SignalOutcomeType: string
 {
@@ -13,4 +13,5 @@ enum SignalOutcomeType: string
     case SignalDeclined = 'SignalDeclined';
     case OrderRejected = 'OrderRejected';
     case OrderFilled = 'OrderFilled';
+    case OrderExpired = 'OrderExpired';
 }

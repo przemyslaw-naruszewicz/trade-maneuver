@@ -207,9 +207,10 @@ final class TradeSignal
 
     /**
      * Ends the trade signal with the signal outcome of its order's terminal status: an order refused by the operator
-     * declines it with the reason `RefusedByOperator` and records `TradeSignalDeclined`. An order the broker rejected
-     * ends it with `OrderRejected`, and a filled order with `OrderFilled` and the executed quantity; both record
-     * `TradeSignalOrderEnded`.
+     * declines it with the reason `RefusedByOperator`, and a lapsed order with the reason `SignalExpired`; both record
+     * `TradeSignalDeclined`. An order the broker rejected ends it with `OrderRejected`, a filled order with
+     * `OrderFilled` and the executed quantity, and an expired order with `OrderExpired` and the executed quantity,
+     * which may be zero; these record `TradeSignalOrderEnded`.
      *
      * @throws InvalidTradeSignalStateException when the trade signal already has a signal outcome, or when the status
      *                                          is not a terminal status with a signal outcome
@@ -227,6 +228,8 @@ final class TradeSignal
             OrderStatus::RefusedByOperator => $this->decline(DeclineReason::RefusedByOperator, $outcomeId, $endedAt, $recorder),
             OrderStatus::Rejected => $this->endWithOrderOutcome(SignalOutcome::orderRejected($outcomeId, $endedAt), $executedQuantity, $recorder),
             OrderStatus::Filled => $this->endWithOrderOutcome(SignalOutcome::orderFilled($outcomeId, $executedQuantity, $endedAt), $executedQuantity, $recorder),
+            OrderStatus::Lapsed => $this->decline(DeclineReason::SignalExpired, $outcomeId, $endedAt, $recorder),
+            OrderStatus::Expired => $this->endWithOrderOutcome(SignalOutcome::orderExpired($outcomeId, $executedQuantity, $endedAt), $executedQuantity, $recorder),
             default => throw new InvalidTradeSignalStateException(sprintf('An order that is %s gives its trade signal no signal outcome.', $orderStatus->value)),
         };
     }

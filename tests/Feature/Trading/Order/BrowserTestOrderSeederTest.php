@@ -147,8 +147,8 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame(0, $rejected->executed_quantity);
         $this->assertSame('2026-11-09 10:00:00+00', $rejected->ended_at);
         $this->assertSame(['OrderRejected', null], array_values((array) DB::table('trading_trade_signals')->where('id', $rejected->trade_signal_id)->first(['outcome', 'outcome_executed_quantity'])));
-        $openOrders = OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->get();
-        $this->assertCount(1, $openOrders, 'One open order was expected.');
+        $openOrders = OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->where('instrument_symbol', 'DEMO_B')->get();
+        $this->assertCount(1, $openOrders, 'One open DEMO_B order was expected.');
         $partlyFilled = $openOrders->firstOrFail();
         $this->assertSame('DEMO_B', $partlyFilled->instrument_symbol);
         $this->assertSame('7.12', $partlyFilled->limit_price);
@@ -184,10 +184,11 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame(['DEMO_A', '11.05', 'none'], [$approved->instrument_symbol, $approved->limit_price, $approved->execution_progress]);
         $this->assertFalse($this->app->make(TradingSessionCalendarInterface::class)->isOpen(new Mic('DEMO'), CarbonImmutable::now()), 'The seeder was expected to leave the configured calendar in place.');
         $this->assertSame(
-            ['approved' => 'DEMO_A', 'filled' => 'DEMO_A', 'open' => 'DEMO_B', 'rejected' => 'DEMO_D'],
-            OrderOverviewReadModel::query()->whereNotIn('status', ['awaiting_approval', 'refused_by_operator'])->orderBy('status')->pluck('instrument_symbol', 'status')->all(),
+            ['approved DEMO_A', 'expired DEMO_B', 'filled DEMO_A', 'lapsed DEMO_A', 'open DEMO_B', 'open DEMO_C', 'rejected DEMO_D'],
+            OrderOverviewReadModel::query()->whereNotIn('status', ['awaiting_approval', 'refused_by_operator'])->orderBy('status')->orderBy('instrument_symbol')->get()
+                ->map(fn (OrderOverviewReadModel $order): string => $order->status.' '.$order->instrument_symbol)->all(),
         );
-        $this->assertSame(12, OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->sole()->executed_quantity);
+        $this->assertSame(12, OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->where('instrument_symbol', 'DEMO_B')->sole()->executed_quantity);
 
         $operator = OperatorModel::query()->where('email', BrowserTestOperatorSeeder::EMAIL)->firstOrFail();
         // The committed test build, so that the page renders without a local frontend build or a Vite dev server.
@@ -197,6 +198,31 @@ final class BrowserTestOrderSeederTest extends TestCase
         foreach ($screen->querySelectorAll('#non-terminal-orders + * tbody td:nth-child(2)') as $cell) {
             $statuses[] = [$cell->querySelector('.status')?->textContent, $cell->querySelector('.note')?->textContent];
         }
-        $this->assertSame([['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
+        $this->assertSame([['Open', null], ['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
+    }
+
+    public function test_the_seeder_creates_the_expired_demo_b_order_the_lapsed_demo_a_order_and_the_open_demo_c_order_of_the_orders_mockup(): void
+    {
+        $this->seed(BrowserTestOrderSeeder::class);
+
+        $expiredOrders = OrderOverviewReadModel::terminal()->where('status', 'expired')->get();
+        $this->assertCount(1, $expiredOrders, 'One expired order was expected.');
+        $expired = $expiredOrders->firstOrFail();
+        $this->assertSame(['DEMO_B', '6.60', 30, 'partial', 16], [$expired->instrument_symbol, $expired->limit_price, $expired->quantity, $expired->execution_progress, $expired->executed_quantity]);
+        $this->assertSame(['OrderExpired', 16], array_values((array) DB::table('trading_trade_signals')->where('id', $expired->trade_signal_id)->first(['outcome', 'outcome_executed_quantity'])));
+        $this->assertSame('end_of_signal_validity', DB::table('trading_orders')->where('id', $expired->id)->value('cancellation_reason'));
+        $this->assertSame(['cancelled', 16], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$expired->id)->first(['status', 'executed_quantity'])));
+        $lapsed = OrderOverviewReadModel::terminal()->where('status', 'lapsed')->sole();
+        $this->assertSame(['DEMO_A', '10.30', 19, 'none', 0], [$lapsed->instrument_symbol, $lapsed->limit_price, $lapsed->quantity, $lapsed->execution_progress, $lapsed->executed_quantity]);
+        $this->assertSame(['SignalDeclined', 'SignalExpired'], array_values((array) DB::table('trading_trade_signals')->where('id', $lapsed->trade_signal_id)->first(['outcome', 'outcome_reason'])));
+        $open = OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->where('instrument_symbol', 'DEMO_C')->sole();
+        $this->assertSame(['27.40', 7, 'none', 0], [$open->limit_price, $open->quantity, $open->execution_progress, $open->executed_quantity]);
+        $this->assertGreaterThan(CarbonImmutable::parse(self::SEEDED_AT)->addDay(), CarbonImmutable::parse($open->valid_until));
+        $this->assertSame(['open', 0], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$open->id)->first(['status', 'executed_quantity'])));
+        foreach ([$expired, $lapsed, $open] as $order) {
+            $this->assertSame('demo-analytics', $order->analytics_application);
+            $this->assertSame('200.00', $order->order_amount);
+        }
+        $this->assertSame(['DEMO_B', 'DEMO_C', 'DEMO_A'], OrderOverviewReadModel::otherNonTerminal()->pluck('instrument_symbol')->all(), 'The non-terminal orders were expected in the order of the mockup.');
     }
 }

@@ -94,6 +94,58 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         $this->assertSame(0, $events[0]->executedQuantity->units());
     }
 
+    public function test_a_lapsed_order_declines_its_trade_signal_with_the_reason_signal_expired(): void
+    {
+        $tradeSignal = TradeSignalBuilder::received();
+        $recorder = new TestDomainEventRecorder;
+
+        $tradeSignal->endAfterOrder(OrderStatus::Lapsed, ExecutedQuantity::none(), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
+
+        $outcome = $tradeSignal->outcome();
+        $this->assertNotNull($outcome);
+        $this->assertSame(SignalOutcomeType::SignalDeclined, $outcome->type);
+        $this->assertSame(DeclineReason::SignalExpired, $outcome->reason);
+        $this->assertNull($outcome->executedQuantity);
+        $this->assertEquals(new DateTimeImmutable(self::ENDED_AT), $outcome->occurredAt);
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(TradeSignalDeclined::class, $events[0]);
+        $this->assertSame($outcome, $events[0]->outcome);
+        $this->assertSame(DeclineReason::SignalExpired, $events[0]->reason);
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function executedQuantitiesOfExpiredOrders(): iterable
+    {
+        yield 'with no fill' => [0];
+        yield 'with a partial fill' => [16];
+    }
+
+    #[DataProvider('executedQuantitiesOfExpiredOrders')]
+    public function test_an_expired_order_ends_its_trade_signal_with_an_order_expiry_and_the_executed_quantity(int $executedQuantity): void
+    {
+        $tradeSignal = TradeSignalBuilder::received();
+        $recorder = new TestDomainEventRecorder;
+
+        $tradeSignal->endAfterOrder(OrderStatus::Expired, ExecutedQuantity::of($executedQuantity), new SignalOutcomeId(TradeSignalBuilder::OUTCOME_ID), new DateTimeImmutable(self::ENDED_AT), $recorder);
+
+        $outcome = $tradeSignal->outcome();
+        $this->assertNotNull($outcome);
+        $this->assertSame(SignalOutcomeType::OrderExpired, $outcome->type);
+        $this->assertSame($executedQuantity, $outcome->executedQuantity?->units());
+        $this->assertNull($outcome->reason);
+        $this->assertNull($outcome->violations);
+        $this->assertSame(TradeSignalBuilder::OUTCOME_ID, $outcome->id->toString());
+        $this->assertEquals(new DateTimeImmutable(self::ENDED_AT), $outcome->occurredAt);
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(TradeSignalOrderEnded::class, $events[0]);
+        $this->assertSame($outcome, $events[0]->outcome);
+        $this->assertSame($executedQuantity, $events[0]->executedQuantity->units());
+    }
+
     /**
      * @return iterable<string, array{OrderStatus}>
      */
@@ -103,6 +155,7 @@ final class TradeSignalEndAfterOrderTest extends TestCase
         yield 'approved' => [OrderStatus::Approved];
         yield 'submitting' => [OrderStatus::Submitting];
         yield 'open' => [OrderStatus::Open];
+        yield 'cancelling' => [OrderStatus::Cancelling];
     }
 
     #[DataProvider('statusesWithoutSignalOutcome')]

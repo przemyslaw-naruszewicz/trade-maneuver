@@ -6,6 +6,7 @@ namespace TradeManeuver\Trading\Application\Port;
 
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
@@ -13,7 +14,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
  * The operations Trade Maneuver performs at the broker. The broker reports fills through the application command
- * `RecordOrderFillCommand`, which any broker gateway adapter sends through the command bus.
+ * `RecordOrderFillCommand` and the cancellations it confirms through `RecordOrderCancellationCommand`, which any broker
+ * gateway adapter sends through the command bus.
  */
 interface BrokerGatewayInterface
 {
@@ -33,4 +35,15 @@ interface BrokerGatewayInterface
      *                                    or a lost connection, so its outcome is uncertain
      */
     public function submitOrder(OrderSubmission $submission): BrokerOrderId|OrderRejection;
+
+    /**
+     * Asks the broker to cancel the remainder of the order it holds under the client order identity. The broker
+     * confirms the cancellation later, through `RecordOrderCancellationCommand`. A repeated request changes nothing,
+     * and a request for an order the broker no longer holds open, such as one it filled completely, is too late and
+     * changes nothing either.
+     *
+     * @throws BrokerUnavailableException when the broker does not confirm that it received the request, for example
+     *                                    after a timeout, so the request is to be made again
+     */
+    public function cancelOrder(ClientOrderId $clientOrderId): void;
 }

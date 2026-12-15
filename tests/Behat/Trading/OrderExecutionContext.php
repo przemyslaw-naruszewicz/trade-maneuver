@@ -190,7 +190,7 @@ final class OrderExecutionContext implements Context
     /**
      * @return array<string, mixed> the payload of the only signal outcome of the trade signal in the outbox
      */
-    private function onlyOutcomeOf(string $alias): array
+    public function onlyOutcomeOf(string $alias): array
     {
         $payloads = DB::table('trading_outbox_messages')->whereRaw("payload->>'signalId' = ?", [TradeSignalMessageBuilder::idFor($alias)])->pluck('payload');
         Assert::assertCount(1, $payloads, 'Expected exactly one signal outcome in the outbox.');

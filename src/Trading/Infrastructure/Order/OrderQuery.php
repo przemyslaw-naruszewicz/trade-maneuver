@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Infrastructure\Order;
 
+use DateTimeImmutable;
 use TradeManeuver\Trading\Application\Order\Query\Dto\OrderDto;
 use TradeManeuver\Trading\Application\Order\Query\OrderQueryInterface;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
@@ -34,6 +35,22 @@ final class OrderQuery implements OrderQueryInterface
             ->get(['id', 'instrument_mic']);
         foreach ($approved as $order) {
             $orders[] = new OrderDto(new OrderId($order->id), new Mic($order->instrument_mic));
+        }
+
+        return $orders;
+    }
+
+    public function withSignalValidityEndedAt(DateTimeImmutable $at): array
+    {
+        $orders = [];
+        $ids = OrderOverviewReadModel::query()
+            ->whereIn('status', [OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Open, OrderStatus::Cancelling])
+            ->where('valid_until', '<=', $at->format('Y-m-d H:i:s.uP'))
+            ->orderBy('valid_until')
+            ->orderBy('id')
+            ->pluck('id');
+        foreach ($ids as $id) {
+            $orders[] = new OrderId((string) $id);
         }
 
         return $orders;
