@@ -225,6 +225,39 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_an_order_whose_broker_cannot_be_reached_across_its_signal_validity_end_never_lapses_and_once_found_open_expires_through_cancelling(): void
+    {
+        $orderId = $this->submittingOrderOf('DEMO_A');
+        $this->brokerGateway->timeOutNextStatusQueries(3);
+        foreach (['2026-11-09T11:02:00Z', self::VALID_UNTIL, '2026-11-10T16:05:00Z'] as $time) {
+            $this->travelTo(CarbonImmutable::parse($time));
+            $this->uncertainSubmissionsResolve();
+            $this->signalValidityEnds();
+        }
+        $this->assertSame(['tm-'.$orderId, 'tm-'.$orderId, 'tm-'.$orderId], $this->statusQueries(), 'The status was expected to be queried past the end of signal validity.');
+        $this->assertSame('submitting', $this->statusOf($orderId), 'An order was expected never to lapse while the broker cannot be reached.');
+        $this->assertSame(0, $this->recordingJobs());
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T16:10:00Z'));
+        $this->uncertainSubmissionsResolve();
+        $this->assertSame('open', $this->statusOf($orderId), 'The order found open was expected to become open.');
+        $this->signalValidityEnds();
+        $this->assertSame('cancelling', $this->statusOf($orderId));
+        $this->brokerGateway->confirmCancellations($this->app->make(CommandBusInterface::class));
+        $this->recordQueuedSignalOutcomes();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('expired', $order->status);
+        $this->assertSame('end_of_signal_validity', $order->cancellation_reason);
+        $this->assertSame(0, $order->executed_quantity);
+        $this->assertSame('2026-11-10 16:10:00+00', $order->ended_at);
+        $outcome = $this->onlySignalOutcome();
+        $this->assertSame('OrderExpired', $outcome['outcome']);
+        $this->assertSame(0, $outcome['executedQuantity']);
+        $this->assertSame(0, DB::table('trading_audit_records')->where('entity_id', $orderId)->where('action', 'lapsed')->count());
+        $this->assertSubmittedOnce();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, or which never receives the submission, so the
@@ -260,6 +293,21 @@ final class SubmissionResolutionTest extends TestCase
             }
         }
         $this->fail('The scheduled step that resolves uncertain submissions was expected in the schedule.');
+    }
+
+    /**
+     * Runs the scheduled time event "signal validity ends", as the scheduler does.
+     */
+    private function signalValidityEnds(): void
+    {
+        foreach ($this->app->make(Schedule::class)->events() as $event) {
+            if ($event->description === 'trading:signal-validity-ends') {
+                $event->run($this->app);
+
+                return;
+            }
+        }
+        $this->fail('The time event "signal validity ends" was expected in the schedule.');
     }
 
     private function assertSubmittedOnce(): void
