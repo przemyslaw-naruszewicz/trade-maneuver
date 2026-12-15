@@ -143,9 +143,34 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
         }
     }
 
+    /**
+     * Answers with the status of the simulated order and the quantity executed for it, which includes fills that its
+     * step has not delivered yet; an order it does not hold is unknown to it.
+     *
+     * @throws BrokerUnavailableException when the simulated broker cannot read its orders
+     */
     public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker
     {
-        return OrderStatusAtBroker::open(new BrokerOrderId('stub'), ExecutedQuantity::none());
+        try {
+            /** @var object{broker_order_id: string, status: string, executed_quantity: int}|null $order */
+            $order = $this->orders()->where('client_order_id', $clientOrderId->toString())->first(['broker_order_id', 'status', 'executed_quantity']);
+        } catch (QueryException $exception) {
+            throw new BrokerUnavailableException('The simulated broker could not answer the status query.', previous: $exception);
+        }
+        if ($order === null) {
+            return OrderStatusAtBroker::unknown();
+        }
+        if ($order->status === self::REJECTED) {
+            return OrderStatusAtBroker::rejected(new OrderRejection(self::REJECTION_REASON));
+        }
+        $brokerOrderId = new BrokerOrderId($order->broker_order_id);
+        $executedQuantity = ExecutedQuantity::of($order->executed_quantity);
+
+        return match ($order->status) {
+            SimulatedBrokerStep::FILLED => OrderStatusAtBroker::filled($brokerOrderId, $executedQuantity),
+            SimulatedBrokerStep::CANCELLED => OrderStatusAtBroker::cancelled($brokerOrderId, $executedQuantity),
+            default => OrderStatusAtBroker::open($brokerOrderId, $executedQuantity),
+        };
     }
 
     private function orders(): Builder

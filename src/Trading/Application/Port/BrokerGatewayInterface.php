@@ -49,7 +49,11 @@ interface BrokerGatewayInterface
     public function cancelOrder(ClientOrderId $clientOrderId): void;
 
     /**
-     * Asks the broker for the status of the order it holds under the client order identity.
+     * Asks the broker for the status of the order it holds under the client order identity: open with the quantity
+     * executed so far, filled, cancelled with the quantity executed in all, or rejected with the order rejection; or
+     * the answer that the broker does not know the order, when it holds none under that identity.
+     *
+     * @throws BrokerUnavailableException when the broker does not answer, for example after a timeout
      */
     public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker;
 }

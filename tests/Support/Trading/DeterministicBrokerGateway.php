@@ -68,6 +68,17 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     /** @var array<string, true> the orders whose remainder is cancelled, by client order identity */
     private array $cancelledOrders = [];
 
+    /** @var array<string, OrderRejection> by client order identity */
+    private array $rejectedOrders = [];
+
+    /** @var array<string, int> the units executed as soon as an order is accepted, by symbol */
+    private array $executedOnAcceptanceBySymbol = [];
+
+    /** @var list<ClientOrderId> */
+    private array $statusQueries = [];
+
+    private int $statusQueriesToTimeOut = 0;
+
     /** @var (callable(): void)|null */
     private $duringNextLookup = null;
 
@@ -138,6 +149,8 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
         }
         $rejection = $this->rejectionsBySymbol[$submission->instrument->symbol()] ?? null;
         if ($rejection !== null) {
+            $this->rejectedOrders[$submission->clientOrderId->toString()] = $rejection;
+
             return $rejection;
         }
         $clientOrderId = $submission->clientOrderId->toString();
@@ -260,9 +273,61 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
         return $this->cancellationRequests;
     }
 
+    public function timeOutNextStatusQueries(int $count): void
+    {
+        $this->statusQueriesToTimeOut = $count;
+    }
+
+    /**
+     * Records every status query. A scripted timeout fails it; otherwise the answer is the status of the order the
+     * gateway holds under the client order identity: rejected, cancelled, filled once its entire quantity is executed,
+     * or open, each with the quantity executed for it; or unknown for an order it never accepted or rejected.
+     */
     public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker
     {
-        return OrderStatusAtBroker::open(new BrokerOrderId('stub'), ExecutedQuantity::none());
+        $this->statusQueries[] = $clientOrderId;
+        if ($this->statusQueriesToTimeOut > 0) {
+            $this->statusQueriesToTimeOut--;
+
+            throw new BrokerUnavailableException('The broker did not answer the status query in time.');
+        }
+        $key = $clientOrderId->toString();
+        $rejection = $this->rejectedOrders[$key] ?? null;
+        if ($rejection !== null) {
+            return OrderStatusAtBroker::rejected($rejection);
+        }
+        $order = $this->acceptedOrders[$key] ?? null;
+        if ($order === null) {
+            return OrderStatusAtBroker::unknown();
+        }
+        $executedQuantity = ExecutedQuantity::of($this->executedQuantityOf($key, $order['submission']));
+
+        return match (true) {
+            isset($this->cancelledOrders[$key]) => OrderStatusAtBroker::cancelled($order['brokerOrderId'], $executedQuantity),
+            $executedQuantity->units() === $order['submission']->quantity->units() => OrderStatusAtBroker::filled($order['brokerOrderId'], $executedQuantity),
+            default => OrderStatusAtBroker::open($order['brokerOrderId'], $executedQuantity),
+        };
+    }
+
+    /**
+     * Every status query the gateway received, a failed one included, in the order of receipt.
+     *
+     * @return list<ClientOrderId>
+     */
+    public function statusQueries(): array
+    {
+        return $this->statusQueries;
+    }
+
+    /**
+     * The quantity executed for the order: what the broker executed when it accepted the order, or what it reported
+     * since, whichever is larger.
+     */
+    private function executedQuantityOf(string $clientOrderId, OrderSubmission $submission): int
+    {
+        $executedOnAcceptance = $this->executedOnAcceptanceBySymbol[$submission->instrument->symbol()] ?? 0;
+
+        return max($executedOnAcceptance, $this->reportedQuantities[$clientOrderId] ?? 0);
     }
 
     private function reportFill(CommandBusInterface $commandBus, OrderSubmission $submission, int $executedQuantity): void

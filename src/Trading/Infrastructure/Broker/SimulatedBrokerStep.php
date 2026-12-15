@@ -30,7 +30,7 @@ final readonly class SimulatedBrokerStep
 
     public const string CANCELLED = 'cancelled';
 
-    private const string FILLED = 'filled';
+    public const string FILLED = 'filled';
 
     /**
      * The executed quantity that an order scripted to fill partly reaches at each step: 12 units at the first step and
