@@ -158,6 +158,7 @@ This run takes a trade signal all the way to its signal outcome, locally and aga
 | `DEMO_B` | Accepted; the step fills 12 units at its first run and 4 more at its second, and leaves at least one unit open | `OrderExpired` with the partial quantity when signal validity ends |
 | `DEMO_C` | Accepted, never filled | `OrderExpired` with quantity zero when signal validity ends |
 | `DEMO_D` | Rejected on submission | `OrderRejected` |
+| `DEMO_F` | Accepted, but the response to the submission is lost; the step fills it completely only at its first run after a status query has found it | `OrderFilled` after a status query |
 
 The steps below use `DEMO_A`.
 
@@ -182,6 +183,20 @@ To see the other endings, publish the trade signal with `--symbol=DEMO_D` or `--
 - For `DEMO_B`, the next two runs of the step fill 12 units and then 4 more, but never the whole quantity. The orders screen lists the order under non-terminal orders as open, with partial execution progress and the executed quantity. The order stays open until its signal validity ends.
 
 `TRADING_SIMULATED_BROKER_STEP_INTERVAL_SECONDS` sets the step's interval: 1, 2, 5, 10, 15, 20, 30, or 60 seconds. The simulated broker keeps its orders in its own PostgreSQL table, `simulated_broker_orders`, so they survive a restart.
+
+### Uncertain submission
+
+If a submission times out or its response is lost, Trade Maneuver cannot tell whether the broker received the order. The order stays submitting, and the orders screen shows when its submission started. Trade Maneuver never submits it again. Every 30 seconds the scheduler runs a step that asks the simulated broker for the status of each order that has been submitting for at least 2 minutes, by its client order identity, and records the answer. An order the broker holds becomes open, filled, or cancelled, and a rejected order ends as rejected. An order the broker does not know stays submitting until its signal validity ends and then lapses with `SignalExpired`. While the broker does not answer, the order never lapses. After each failed query the step waits twice as long before it asks again, up to 15 minutes.
+
+To see this ending, publish a trade signal for `DEMO_F` and approve its order during a trading session of `DEMO`:
+
+```sh
+docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_F
+```
+
+The queue worker's submission fails, and the orders screen lists the order as submitting. About two minutes later the status query finds the order open. The next run of the simulated broker's step fills it, and `demo-analytics:read-signal-outcomes` shows `OrderFilled` with the executed quantity. The simulated broker holds one order for its client order identity, because the order is never submitted again.
+
+`TRADING_SUBMISSION_RESOLUTION_INTERVAL_SECONDS` sets the step's interval, with the same choices as the simulated broker's step. `TRADING_SUBMISSION_RESOLUTION_GRACE_PERIOD_SECONDS` sets how long an order is submitting before its first status query, and `TRADING_SUBMISSION_RESOLUTION_MAX_BACKOFF_SECONDS` the longest wait between two queries.
 
 ### End of signal validity
 
