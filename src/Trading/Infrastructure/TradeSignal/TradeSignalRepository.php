@@ -177,6 +177,7 @@ final class TradeSignalRepository implements TradeSignalRepositoryInterface
             SignalOutcomeType::OrderRejected => SignalOutcome::orderRejected($id, $occurredAt),
             SignalOutcomeType::OrderFilled => SignalOutcome::orderFilled($id, ExecutedQuantity::of((int) $model->outcome_executed_quantity), $occurredAt),
             SignalOutcomeType::OrderExpired => SignalOutcome::orderExpired($id, ExecutedQuantity::of((int) $model->outcome_executed_quantity), $occurredAt),
+            SignalOutcomeType::OrderCancelled => SignalOutcome::orderCancelled($id, ExecutedQuantity::of((int) $model->outcome_executed_quantity), $occurredAt),
         };
     }
 

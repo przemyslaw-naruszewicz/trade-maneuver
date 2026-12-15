@@ -10,7 +10,8 @@ use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistExc
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 
 /**
- * Reads orders for the submission workflow and the time event "signal validity ends" without loading the aggregate.
+ * Reads orders for the submission workflow, its resolution, and the time event "signal validity ends" without loading
+ * the aggregate.
  * What it returns may be stale, so a command still decides on the order itself.
  */
 interface OrderQueryInterface
@@ -36,4 +37,11 @@ interface OrderQueryInterface
      * @return list<OrderId>
      */
     public function withSignalValidityEndedAt(DateTimeImmutable $at): array;
+
+    /**
+     * The submitting orders whose submission started at or before the time, the earliest first.
+     *
+     * @return list<OrderDto>
+     */
+    public function submittingSince(DateTimeImmutable $startedBy): array;
 }

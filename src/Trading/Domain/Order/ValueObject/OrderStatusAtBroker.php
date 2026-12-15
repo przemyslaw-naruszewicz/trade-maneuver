@@ -80,4 +80,24 @@ final readonly class OrderStatusAtBroker
             $this->status->value,
         ));
     }
+
+    /**
+     * A filled order has its entire quantity executed, and an open or cancelled one has part of it left.
+     *
+     * @throws InvalidOrderValueException when the executed quantity contradicts the answer
+     */
+    public function ensureMatchesQuantity(OrderId $orderId, OrderQuantity $quantity): void
+    {
+        $executedUnits = $this->executedQuantity->units();
+        $units = $quantity->units();
+        $inconsistency = match (true) {
+            $this->status === StatusAtBroker::Filled && $executedUnits !== $units => 'filled with the executed quantity %2$d, which is not its quantity %3$d.',
+            $this->status === StatusAtBroker::Open && $executedUnits === $units => 'open with the executed quantity %2$d, which leaves nothing of its quantity %3$d open.',
+            $this->status === StatusAtBroker::Cancelled && $executedUnits === $units => 'cancelled with the executed quantity %2$d, which leaves nothing of its quantity %3$d to cancel.',
+            default => null,
+        };
+        if ($inconsistency !== null) {
+            throw new InvalidOrderValueException(sprintf('The broker reports the order "%1$s" '.$inconsistency, $orderId->toString(), $executedUnits, $units));
+        }
+    }
 }

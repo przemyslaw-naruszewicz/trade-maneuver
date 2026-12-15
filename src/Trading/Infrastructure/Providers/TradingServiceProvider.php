@@ -99,6 +99,8 @@ use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignal
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\SignalValidityEnd\SignalValidityEndOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\SubmissionResolution\SubmissionResolutionOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\SubmissionResolution\SubmissionResolutionSchedule;
+use TradeManeuver\Trading\Application\Workflow\SubmissionResolution\SubmissionResolutionStoreInterface;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
 use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
@@ -147,6 +149,7 @@ use TradeManeuver\Trading\Infrastructure\Order\OrderRepository;
 use TradeManeuver\Trading\Infrastructure\Persistence\LaravelTransactionManager;
 use TradeManeuver\Trading\Infrastructure\TradeSignal\TradeSignalRepository;
 use TradeManeuver\Trading\Infrastructure\TradingSession\StaticTradingSessionCalendar;
+use TradeManeuver\Trading\Infrastructure\Workflow\SubmissionResolutionStore;
 use TradeManeuver\Trading\Infrastructure\Workflow\TradeSignalEvaluationStore;
 use TradeManeuver\Trading\Ui\ConsoleCommands\CreateInvestmentConfigurationCommand as CreateInvestmentConfigurationConsoleCommand;
 use TradeManeuver\Trading\Ui\ConsoleCommands\CreateOperatorCommand as CreateOperatorConsoleCommand;
@@ -284,6 +287,20 @@ final class TradingServiceProvider extends ServiceProvider
             TradeSignalEvaluationStoreInterface::class,
             fn ($app): TradeSignalEvaluationStore => new TradeSignalEvaluationStore($app->make(ConnectionInterface::class)),
         );
+        $this->app->bind(
+            SubmissionResolutionStoreInterface::class,
+            fn ($app): SubmissionResolutionStore => new SubmissionResolutionStore($app->make(ConnectionInterface::class)),
+        );
+        $this->app->bind(SubmissionResolutionSchedule::class, function ($app): SubmissionResolutionSchedule {
+            $config = $app->make('config');
+
+            // The configuration file reads the durations as integers.
+            return new SubmissionResolutionSchedule(
+                $config->get('trading.submission_resolution.grace_period_seconds'),
+                $config->get('trading.submission_resolution.interval_seconds'),
+                $config->get('trading.submission_resolution.max_backoff_seconds'),
+            );
+        });
         // The simulated broker is the only broker outside tests, so nothing chooses between adapters.
         $this->registerSimulatedBrokerConnection();
         $this->app->bind(

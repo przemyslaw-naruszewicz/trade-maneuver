@@ -144,58 +144,7 @@ final class Order
      */
     public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
-        // A status without an arm in this match fails PHPStan, so a new status states what it has.
-        [$hasEndTime, $hasBrokerOrderId, $executionProgresses, $cancellationReasonRule, $submissionStartRule] = match ($state->status) {
-            OrderStatus::AwaitingApproval, OrderStatus::Approved => [false, false, [ExecutionProgress::None], false, false],
-            OrderStatus::Submitting => [false, false, [ExecutionProgress::None], false, true],
-            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], false, true],
-            OrderStatus::Cancelling => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], true, true],
-            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete], null, true],
-            OrderStatus::Expired => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial], true, true],
-            OrderStatus::RefusedByOperator => [true, false, [ExecutionProgress::None], false, false],
-            OrderStatus::Rejected => [true, false, [ExecutionProgress::None], false, true],
-            OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false, null],
-            OrderStatus::Cancelled => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial], false, true],
-        };
-        self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
-            'is %s, so it %s have an end time.',
-            $state->status->value,
-            self::mustOrMustNot($hasEndTime),
-        ));
-        self::ensureStored($hasBrokerOrderId === ($state->brokerOrderId !== null), $id, sprintf(
-            'is %s, so it %s have a broker order identity.',
-            $state->status->value,
-            self::mustOrMustNot($hasBrokerOrderId),
-        ));
-        self::ensureStored(in_array($state->executionProgress, $executionProgresses, true), $id, sprintf(
-            'is %s, so its execution progress must be %s.',
-            $state->status->value,
-            implode(' or ', array_column($executionProgresses, 'value')),
-        ));
-        // A filled order may have a cancellation reason or not, so its rule is null.
-        self::ensureStored($cancellationReasonRule === null || $cancellationReasonRule === ($state->cancellationReason !== null), $id, sprintf(
-            'is %s, so it %s have a cancellation reason.',
-            $state->status->value,
-            self::mustOrMustNot($cancellationReasonRule === true),
-        ));
-        // A lapsed order may have lapsed before or during its submission, so its rule is null.
-        self::ensureStored($submissionStartRule === null || $submissionStartRule === ($state->submissionStartedAt !== null), $id, sprintf(
-            'is %s, so it %s have a submission start time.',
-            $state->status->value,
-            self::mustOrMustNot($submissionStartRule === true),
-        ));
-        $executedUnits = $state->executedQuantity->units();
-        self::ensureStored($executedUnits <= $state->quantity->units(), $id, sprintf(
-            'has the executed quantity %d, which exceeds its quantity %d.',
-            $executedUnits,
-            $state->quantity->units(),
-        ));
-        self::ensureStored(ExecutionProgress::of($executedUnits, $state->quantity->units()) === $state->executionProgress, $id, sprintf(
-            'has the execution progress %s, which does not match the executed quantity %d of %d.',
-            $state->executionProgress->value,
-            $executedUnits,
-            $state->quantity->units(),
-        ));
+        StoredOrderStateRules::ensureConsistent($id, $state);
 
         return new self(
             $id,
@@ -580,21 +529,6 @@ final class Order
         return $this->endedAt !== null;
     }
 
-    private static function mustOrMustNot(bool $must): string
-    {
-        return $must ? 'must' : 'must not';
-    }
-
-    /**
-     * @throws InvalidOrderStateException
-     */
-    private static function ensureStored(bool $consistent, OrderId $id, string $inconsistency): void
-    {
-        if (! $consistent) {
-            throw new InvalidOrderStateException(sprintf('The stored order "%s" %s', $id->toString(), $inconsistency));
-        }
-    }
-
     /**
      * Ends the order as lapsed and records `OrderLapsed` with the status it had, and with its client order identity if
      * it lapsed while submitting.
@@ -636,7 +570,7 @@ final class Order
     {
         $executedQuantity = $statusAtBroker->executedQuantity();
         $this->ensureWithinQuantity($executedQuantity);
-        $this->ensureAnswerMatchesQuantity($statusAtBroker->status(), $executedQuantity);
+        $statusAtBroker->ensureMatchesQuantity($this->id, $this->quantity);
         $brokerOrderId = $statusAtBroker->brokerOrderId();
         $this->accept($brokerOrderId, $at, $recorder);
         if ($statusAtBroker->status() !== StatusAtBroker::Cancelled) {
@@ -651,26 +585,6 @@ final class Order
         $recorder->record(new OrderCancelled($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $executedQuantity, $at));
 
         return true;
-    }
-
-    /**
-     * A filled order has its entire quantity executed, and an open or cancelled one has part of it left.
-     *
-     * @throws InvalidOrderValueException
-     */
-    private function ensureAnswerMatchesQuantity(StatusAtBroker $status, ExecutedQuantity $executedQuantity): void
-    {
-        $executedUnits = $executedQuantity->units();
-        $units = $this->quantity->units();
-        $inconsistency = match (true) {
-            $status === StatusAtBroker::Filled && $executedUnits !== $units => 'filled with the executed quantity %2$d, which is not its quantity %3$d.',
-            $status === StatusAtBroker::Open && $executedUnits === $units => 'open with the executed quantity %2$d, which leaves nothing of its quantity %3$d open.',
-            $status === StatusAtBroker::Cancelled && $executedUnits === $units => 'cancelled with the executed quantity %2$d, which leaves nothing of its quantity %3$d to cancel.',
-            default => null,
-        };
-        if ($inconsistency !== null) {
-            throw new InvalidOrderValueException(sprintf('The broker reports the order "%1$s" '.$inconsistency, $this->id->toString(), $executedUnits, $units));
-        }
     }
 
     /**

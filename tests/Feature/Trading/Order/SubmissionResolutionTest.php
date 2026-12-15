@@ -206,7 +206,7 @@ final class SubmissionResolutionTest extends TestCase
         $orderId = $this->submittingOrderOf('DEMO_A', brokerReceivesIt: false);
         $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
         $this->uncertainSubmissionsResolve();
-        $this->travelTo(CarbonImmutable::parse('2026-11-10T15:59:00Z'));
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T15:58:00Z'));
         $this->uncertainSubmissionsResolve();
         $this->assertSame('submitting', $this->statusOf($orderId), 'The order was expected to stay submitting while its signal validity lasts.');
 

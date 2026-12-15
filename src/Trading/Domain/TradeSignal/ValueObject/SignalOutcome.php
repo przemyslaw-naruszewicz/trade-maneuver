@@ -49,4 +49,9 @@ final readonly class SignalOutcome
     {
         return new self($id, SignalOutcomeType::OrderExpired, $occurredAt, null, null, $executedQuantity);
     }
+
+    public static function orderCancelled(SignalOutcomeId $id, ExecutedQuantity $executedQuantity, DateTimeImmutable $occurredAt): self
+    {
+        return new self($id, SignalOutcomeType::OrderCancelled, $occurredAt, null, null, $executedQuantity);
+    }
 }
