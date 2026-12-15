@@ -283,6 +283,26 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_the_scheduled_step_queries_only_a_submitting_order_and_only_once_its_grace_period_has_passed(): void
+    {
+        $orderId = $this->submittingOrderOf('DEMO_A');
+        $this->addOrder('DEMO_B', self::VALID_UNTIL, '80.00');
+        $this->approveOrderOf('DEMO_B');
+        $this->addOrder('DEMO_C', self::VALID_UNTIL, '80.00');
+        $this->approveOrderOf('DEMO_C');
+        $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($this->orderIdOf('DEMO_C')));
+        $this->assertSame(['approved', 'open'], [$this->statusOf($this->orderIdOf('DEMO_B')), $this->statusOf($this->orderIdOf('DEMO_C'))]);
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:01:59Z'));
+        $this->uncertainSubmissionsResolve();
+        $this->assertSame([], $this->statusQueries(), 'No order was expected to be queried within its grace period.');
+
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+        $this->uncertainSubmissionsResolve();
+
+        $this->assertSame(['tm-'.$orderId], $this->statusQueries(), 'Only the submitting order was expected to be queried, once its grace period passed.');
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, or which never receives the submission, so the
