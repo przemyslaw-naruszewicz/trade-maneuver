@@ -324,6 +324,41 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_the_logs_and_audit_records_of_an_order_the_broker_cancelled_and_of_one_lapsed_while_submitting_carry_their_identifiers(): void
+    {
+        $this->brokerGateway->executeOnAcceptance('DEMO_A', 5);
+        $this->brokerGateway->cancelOrdersOnItsOwn('DEMO_A');
+        $cancelledOrderId = $this->submittingOrderOf('DEMO_A');
+        $cancelledSignalId = $this->tradeSignalIdOf($cancelledOrderId);
+        $lapsingOrderId = $this->submittingOrderOf('DEMO_B', brokerReceivesIt: false);
+        $lapsingSignalId = $this->tradeSignalIdOf($lapsingOrderId);
+        $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
+        $log = Log::spy();
+
+        $this->uncertainSubmissionsResolve();
+
+        $this->assertSame([
+            ['accepted', 'trade-maneuver', '2026-11-10 16:00:00+00', self::sortedByKey(['tradeSignalId' => $cancelledSignalId, 'clientOrderId' => 'tm-'.$cancelledOrderId, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1'])],
+            ['cancelled', 'trade-maneuver', '2026-11-10 16:00:00+00', self::sortedByKey(['tradeSignalId' => $cancelledSignalId, 'clientOrderId' => 'tm-'.$cancelledOrderId, 'brokerOrderId' => 'DEMO-BROKER-ORDER-1', 'executedQuantity' => '5'])],
+        ], $this->auditRecordsOf($cancelledOrderId, ['accepted', 'cancelled']));
+        $this->assertSame([
+            ['lapsed', 'trade-maneuver', '2026-11-10 16:00:00+00', self::sortedByKey(['tradeSignalId' => $lapsingSignalId, 'previousStatus' => 'submitting', 'clientOrderId' => 'tm-'.$lapsingOrderId])],
+        ], $this->auditRecordsOf($lapsingOrderId, ['lapsed']));
+        $log->shouldHaveReceived('info', ['The broker cancelled an order on its own.', [
+            'signalId' => $cancelledSignalId,
+            'orderId' => $cancelledOrderId,
+            'clientOrderId' => 'tm-'.$cancelledOrderId,
+            'brokerOrderId' => 'DEMO-BROKER-ORDER-1',
+            'executedQuantity' => 5,
+        ]])->once();
+        $log->shouldHaveReceived('info', ['The broker does not know an order whose signal validity ended while it was submitting, so the order lapsed.', [
+            'signalId' => $lapsingSignalId,
+            'orderId' => $lapsingOrderId,
+            'clientOrderId' => 'tm-'.$lapsingOrderId,
+            'previousStatus' => 'submitting',
+        ]])->once();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, or which never receives the submission, so the
@@ -400,6 +435,33 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertCount(1, $payloads, 'One signal outcome was expected.');
 
         return json_decode((string) $payloads->first(), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param  list<string>  $actions
+     * @return list<array{string, string, string, array<string, mixed>}> the action, actor, time, and values of each audit record of the order, in order
+     */
+    private function auditRecordsOf(string $orderId, array $actions): array
+    {
+        $records = [];
+        foreach (DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->whereIn('action', $actions)->orderBy('id')->get() as $audit) {
+            /** @var array<string, mixed> $values */
+            $values = json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR);
+            $records[] = [(string) $audit->action, (string) $audit->actor, (string) $audit->occurred_at, self::sortedByKey($values)];
+        }
+
+        return $records;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private static function sortedByKey(array $values): array
+    {
+        ksort($values);
+
+        return $values;
     }
 
     private function tradeSignalIdOf(string $orderId): string
