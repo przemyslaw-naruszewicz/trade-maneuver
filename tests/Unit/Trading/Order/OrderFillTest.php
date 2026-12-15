@@ -189,13 +189,19 @@ final class OrderFillTest extends TestCase
         yield 'submitting' => [static fn (): Order => OrderBuilder::submitting()];
         yield 'refused by the operator' => [static fn (): Order => OrderBuilder::refused()];
         yield 'rejected' => [static fn (): Order => OrderBuilder::rejected()];
+        yield 'lapsed' => [static function (): Order {
+            $order = OrderBuilder::approved();
+            $order->endSignalValidity(new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new TestDomainEventRecorder);
+
+            return $order;
+        }];
     }
 
     /**
      * @param  Closure(): Order  $order
      */
     #[DataProvider('ordersThatAreNotOpen')]
-    public function test_only_an_open_order_can_be_filled(Closure $order): void
+    public function test_only_an_open_or_cancelling_order_can_be_filled(Closure $order): void
     {
         $order = $order();
         $before = $order->state();
@@ -203,9 +209,9 @@ final class OrderFillTest extends TestCase
 
         try {
             $order->recordFill(ExecutedQuantity::of(95), new DateTimeImmutable(self::FILLED_AT), $recorder);
-            $this->fail('Only an open order was expected to be filled.');
+            $this->fail('Only an open or cancelling order was expected to be filled.');
         } catch (InvalidOrderTransitionException $refusal) {
-            $this->assertSame(sprintf('Only an open order can be filled, and the order "%s" is %s.', OrderBuilder::ID, $before->status->value), $refusal->getMessage());
+            $this->assertSame(sprintf('Only an open or cancelling order can be filled, and the order "%s" is %s.', OrderBuilder::ID, $before->status->value), $refusal->getMessage());
         }
 
         $this->assertEquals($before, $order->state());
