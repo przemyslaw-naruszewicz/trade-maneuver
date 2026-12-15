@@ -100,6 +100,27 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_an_order_found_completely_filled_ends_as_filled_with_order_filled(): void
+    {
+        $this->brokerGateway->executeOnAcceptance('DEMO_A', 12);
+        $orderId = $this->submittingOrderOf('DEMO_A');
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+
+        $this->uncertainSubmissionsResolve();
+        $this->recordQueuedSignalOutcomes();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('filled', $order->status);
+        $this->assertSame('DEMO-BROKER-ORDER-1', $order->broker_order_id);
+        $this->assertSame('complete', $order->execution_progress);
+        $this->assertSame(12, $order->executed_quantity);
+        $this->assertSame('2026-11-09 11:02:00+00', $order->ended_at);
+        $outcome = $this->onlySignalOutcome();
+        $this->assertSame('OrderFilled', $outcome['outcome']);
+        $this->assertSame(12, $outcome['executedQuantity']);
+        $this->assertSubmittedOnce();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, so the order stays submitting.
