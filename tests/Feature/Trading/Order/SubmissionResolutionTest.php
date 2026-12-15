@@ -200,6 +200,31 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_an_order_the_broker_does_not_know_until_its_signal_validity_ends_lapses_and_its_trade_signal_is_declined_with_signal_expired(): void
+    {
+        $orderId = $this->submittingOrderOf('DEMO_A', brokerReceivesIt: false);
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+        $this->uncertainSubmissionsResolve();
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T15:59:00Z'));
+        $this->uncertainSubmissionsResolve();
+        $this->assertSame('submitting', $this->statusOf($orderId), 'The order was expected to stay submitting while its signal validity lasts.');
+
+        $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
+        $this->uncertainSubmissionsResolve();
+        $this->recordQueuedSignalOutcomes();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('lapsed', $order->status);
+        $this->assertNull($order->broker_order_id);
+        $this->assertSame('2026-11-10 16:00:00+00', $order->ended_at);
+        $this->assertSame('2026-11-09 11:00:00+00', $order->submission_started_at);
+        $outcome = $this->onlySignalOutcome();
+        $this->assertSame('SignalDeclined', $outcome['outcome']);
+        $this->assertSame('SignalExpired', $outcome['reason']);
+        $this->assertSame(['tm-'.$orderId, 'tm-'.$orderId, 'tm-'.$orderId], $this->statusQueries());
+        $this->assertSubmittedOnce();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, or which never receives the submission, so the
