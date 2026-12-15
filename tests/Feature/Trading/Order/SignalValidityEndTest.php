@@ -141,13 +141,14 @@ final class SignalValidityEndTest extends TestCase
      */
     private function auditRecordsOf(string $orderId, array $actions): array
     {
-        return DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->whereIn('action', $actions)->orderBy('id')->get()
-            ->map(fn (object $audit): array => [
-                (string) $audit->action,
-                (string) $audit->actor,
-                (string) $audit->occurred_at,
-                self::sortedByKey(json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR)),
-            ])->all();
+        $records = [];
+        foreach (DB::table('trading_audit_records')->where('entity_type', 'order')->where('entity_id', $orderId)->whereIn('action', $actions)->orderBy('id')->get() as $audit) {
+            /** @var array<string, mixed> $values */
+            $values = json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR);
+            $records[] = [(string) $audit->action, (string) $audit->actor, (string) $audit->occurred_at, self::sortedByKey($values)];
+        }
+
+        return $records;
     }
 
     /**
