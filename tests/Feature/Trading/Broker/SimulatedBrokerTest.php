@@ -219,12 +219,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $gateway = $this->gateway();
         $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
 
-        try {
-            $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_F', 12));
-            $this->fail('The response to the submission of an order for DEMO_F was expected to be lost.');
-        } catch (BrokerUnavailableException $lost) {
-            $this->assertSame('The response of the simulated broker to the submission was lost.', $lost->getMessage());
-        }
+        $this->submitLosingTheResponse($gateway, self::FIRST_ORDER_ID);
         $commandBus = new CapturingCommandBus;
         $this->deliverBrokerReports($gateway, $commandBus);
         $this->deliverBrokerReports($gateway, $commandBus);
@@ -243,10 +238,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
     public function test_a_status_query_for_an_order_the_simulated_broker_does_not_hold_does_not_let_another_order_for_demo_f_fill(): void
     {
         $gateway = $this->gateway();
-        try {
-            $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_F', 12));
-        } catch (BrokerUnavailableException) {
-        }
+        $this->submitLosingTheResponse($gateway, self::FIRST_ORDER_ID);
 
         $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::SECOND_ORDER_ID)));
         $commandBus = new CapturingCommandBus;
@@ -370,6 +362,19 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
             && in_array($context['clientOrderId'], ['tm-'.self::FIRST_ORDER_ID, 'tm-'.self::SECOND_ORDER_ID], true)
             && is_string($context['brokerOrderId'])
             && $context['exception']->getMessage() === CapturingCommandBus::FAILURE)->once();
+    }
+
+    /**
+     * Submits an order of 12 units for DEMO_F, whose submission response the simulated broker loses.
+     */
+    private function submitLosingTheResponse(BrokerGatewayInterface $gateway, string $orderId): void
+    {
+        try {
+            $gateway->submitOrder(self::submissionOf($orderId, 'DEMO_F', 12));
+            $this->fail('The response to the submission of an order for DEMO_F was expected to be lost.');
+        } catch (BrokerUnavailableException $lost) {
+            $this->assertSame('The response of the simulated broker to the submission was lost.', $lost->getMessage());
+        }
     }
 
     /**
