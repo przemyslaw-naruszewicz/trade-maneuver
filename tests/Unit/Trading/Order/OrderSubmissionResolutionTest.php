@@ -13,8 +13,10 @@ use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
 
 /**
@@ -86,6 +88,31 @@ final class OrderSubmissionResolutionTest extends TestCase
 
         $this->assertSame(OrderStatus::Open, $order->state()->status, 'An order the broker holds goes through cancelling at the end of signal validity instead.');
         $this->assertFalse($order->hasEnded());
+    }
+
+    public function test_an_order_found_rejected_ends_as_rejected_with_the_reason_the_broker_gives(): void
+    {
+        $order = OrderBuilder::submitting();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::rejected(new OrderRejection('The broker rejects every order for the instrument.')), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+
+        $this->assertTrue($changed);
+        $this->assertTrue($order->hasEnded());
+        $state = $order->state();
+        $this->assertSame(OrderStatus::Rejected, $state->status);
+        $this->assertNull($state->brokerOrderId);
+        $this->assertSame(ExecutionProgress::None, $state->executionProgress);
+        $this->assertSame(self::RESOLVED_AT, $state->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $rejected = $events[0];
+        $this->assertInstanceOf(OrderRejected::class, $rejected);
+        $this->assertSame(OrderBuilder::ID, $rejected->id->toString());
+        $this->assertSame(TradeSignalBuilder::ID, $rejected->tradeSignalId->toString());
+        $this->assertSame('tm-'.OrderBuilder::ID, $rejected->clientOrderId->toString());
+        $this->assertSame('The broker rejects every order for the instrument.', $rejected->rejection->reason());
+        $this->assertSame(self::RESOLVED_AT, $rejected->rejectedAt->format('Y-m-d\TH:i:s.u\Z'));
     }
 
     public function test_an_answer_for_an_order_no_longer_submitting_changes_nothing(): void
