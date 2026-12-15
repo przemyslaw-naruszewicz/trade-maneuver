@@ -88,16 +88,32 @@ final readonly class OrderStatusAtBroker
      */
     public function ensureMatchesQuantity(OrderId $orderId, OrderQuantity $quantity): void
     {
+        $id = $orderId->toString();
         $executedUnits = $this->executedQuantity->units();
         $units = $quantity->units();
-        $inconsistency = match (true) {
-            $this->status === StatusAtBroker::Filled && $executedUnits !== $units => 'filled with the executed quantity %2$d, which is not its quantity %3$d.',
-            $this->status === StatusAtBroker::Open && $executedUnits === $units => 'open with the executed quantity %2$d, which leaves nothing of its quantity %3$d open.',
-            $this->status === StatusAtBroker::Cancelled && $executedUnits === $units => 'cancelled with the executed quantity %2$d, which leaves nothing of its quantity %3$d to cancel.',
+        $contradiction = match (true) {
+            $this->status === StatusAtBroker::Filled && $executedUnits !== $units => sprintf(
+                'The broker reports the order "%s" filled with the executed quantity %d, which is not its quantity %d.',
+                $id,
+                $executedUnits,
+                $units,
+            ),
+            $this->status === StatusAtBroker::Open && $executedUnits === $units => sprintf(
+                'The broker reports the order "%s" open with the executed quantity %d, which leaves nothing of its quantity %d open.',
+                $id,
+                $executedUnits,
+                $units,
+            ),
+            $this->status === StatusAtBroker::Cancelled && $executedUnits === $units => sprintf(
+                'The broker reports the order "%s" cancelled with the executed quantity %d, which leaves nothing of its quantity %d to cancel.',
+                $id,
+                $executedUnits,
+                $units,
+            ),
             default => null,
         };
-        if ($inconsistency !== null) {
-            throw new InvalidOrderValueException(sprintf('The broker reports the order "%1$s" '.$inconsistency, $orderId->toString(), $executedUnits, $units));
+        if ($contradiction !== null) {
+            throw new InvalidOrderValueException($contradiction);
         }
     }
 }
