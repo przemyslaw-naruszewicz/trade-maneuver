@@ -16,6 +16,7 @@ use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCancelled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
@@ -238,6 +239,56 @@ final class OrderSubmissionResolutionTest extends TestCase
         }
 
         $this->assertEquals($before, $order->state());
+    }
+
+    public function test_an_order_the_broker_does_not_know_stays_submitting_while_its_signal_validity_lasts(): void
+    {
+        $order = OrderBuilder::submitting();
+        $before = $order->state();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::unknown(), self::validUntil(), new DateTimeImmutable('2026-11-10T15:59:59.999999Z'), $recorder);
+
+        $this->assertFalse($changed);
+        $this->assertEquals($before, $order->state());
+        $this->assertSame(OrderStatus::Submitting, $order->state()->status);
+        $this->assertSame([], $recorder->events());
+    }
+
+    public function test_an_order_the_broker_does_not_know_lapses_once_its_signal_validity_has_ended(): void
+    {
+        $order = OrderBuilder::submitting();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::unknown(), self::validUntil(), new DateTimeImmutable(self::AFTER_SIGNAL_VALIDITY), $recorder);
+
+        $this->assertTrue($changed);
+        $this->assertTrue($order->hasEnded());
+        $state = $order->state();
+        $this->assertSame(OrderStatus::Lapsed, $state->status);
+        $this->assertNull($state->brokerOrderId);
+        $this->assertSame(ExecutionProgress::None, $state->executionProgress);
+        $this->assertSame(OrderBuilder::SUBMITTED_AT, $state->submissionStartedAt?->format('Y-m-d\TH:i:s\Z'), 'A lapsed order keeps the time its submission started.');
+        $this->assertSame(self::AFTER_SIGNAL_VALIDITY, $state->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $lapsed = $events[0];
+        $this->assertInstanceOf(OrderLapsed::class, $lapsed);
+        $this->assertSame(OrderBuilder::ID, $lapsed->id->toString());
+        $this->assertSame(TradeSignalBuilder::ID, $lapsed->tradeSignalId->toString());
+        $this->assertSame(OrderStatus::Submitting, $lapsed->previousStatus);
+        $this->assertSame('tm-'.OrderBuilder::ID, $lapsed->clientOrderId?->toString());
+        $this->assertSame(self::AFTER_SIGNAL_VALIDITY, $lapsed->lapsedAt->format('Y-m-d\TH:i:s.u\Z'));
+    }
+
+    public function test_an_order_the_broker_does_not_know_lapses_at_the_moment_its_signal_validity_ends(): void
+    {
+        $order = OrderBuilder::submitting();
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::unknown(), self::validUntil(), self::validUntil(), new TestDomainEventRecorder);
+
+        $this->assertTrue($changed);
+        $this->assertSame(OrderStatus::Lapsed, $order->state()->status);
     }
 
     public function test_an_answer_for_an_order_no_longer_submitting_changes_nothing(): void
