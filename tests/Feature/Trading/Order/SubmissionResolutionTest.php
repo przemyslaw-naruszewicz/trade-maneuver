@@ -199,6 +199,7 @@ final class SubmissionResolutionTest extends TestCase
 
         $this->assertSame('open', $this->statusOf($orderId));
         $this->assertSame(['tm-'.$orderId, 'tm-'.$orderId], $this->statusQueries());
+        $this->assertSame(0, DB::table('trading_submission_resolutions')->where('order_id', $orderId)->count(), 'The backoff of a resolved order was expected to be removed.');
         $this->assertSubmittedOnce();
     }
 
