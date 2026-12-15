@@ -15,6 +15,7 @@ use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
@@ -255,6 +256,30 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSame('OrderExpired', $outcome['outcome']);
         $this->assertSame(0, $outcome['executedQuantity']);
         $this->assertSame(0, DB::table('trading_audit_records')->where('entity_id', $orderId)->where('action', 'lapsed')->count());
+        $this->assertSubmittedOnce();
+    }
+
+    public function test_a_crash_after_the_submission_intent_was_committed_is_resolved_by_a_status_query(): void
+    {
+        $this->addOrder('DEMO_A', self::VALID_UNTIL, '80.00');
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->approveOrderOf('DEMO_A');
+        DB::table('jobs')->delete();
+        $submission = $this->app->make(CommandBusInterface::class)->dispatch(new StartOrderSubmissionCommand(new OrderId($orderId)));
+        $this->assertNotNull($submission);
+        // The broker receives the submission, and the process crashes before it records the result.
+        $this->brokerGateway->submitOrder($submission);
+        // The queue runs the submission job again after the crash.
+        $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
+        $this->assertSame('submitting', $this->statusOf($orderId));
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+
+        $this->uncertainSubmissionsResolve();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('open', $order->status);
+        $this->assertSame('DEMO-BROKER-ORDER-1', $order->broker_order_id);
+        $this->assertSame(['tm-'.$orderId], $this->statusQueries());
         $this->assertSubmittedOnce();
     }
 
