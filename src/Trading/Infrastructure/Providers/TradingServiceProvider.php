@@ -56,6 +56,7 @@ use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOr
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderAcceptedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderApprovedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCancellationStartedAuditHandler;
+use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCancelledAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderCreatedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderExpiredAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderFilledAuditHandler;
@@ -110,6 +111,7 @@ use TradeManeuver\Trading\Domain\Operator\Repository\OperatorRepositoryInterface
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCancellationStarted;
+use TradeManeuver\Trading\Domain\Order\Event\OrderCancelled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderExpired;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
@@ -214,6 +216,7 @@ final class TradingServiceProvider extends ServiceProvider
         OrderLapsed::class => [OrderLapsedAuditHandler::class],
         OrderCancellationStarted::class => [OrderCancellationStartedAuditHandler::class],
         OrderExpired::class => [OrderExpiredAuditHandler::class],
+        OrderCancelled::class => [OrderCancelledAuditHandler::class],
         InvestmentConfigurationCreated::class => [InvestmentConfigurationCreatedAuditHandler::class],
         InvestmentConfigurationEdited::class => [InvestmentConfigurationEditedAuditHandler::class],
     ];
