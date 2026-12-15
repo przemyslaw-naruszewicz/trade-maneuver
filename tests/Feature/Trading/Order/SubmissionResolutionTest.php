@@ -301,6 +301,7 @@ final class SubmissionResolutionTest extends TestCase
         $this->uncertainSubmissionsResolve();
 
         $this->assertSame(['tm-'.$orderId], $this->statusQueries(), 'Only the submitting order was expected to be queried, once its grace period passed.');
+        $this->assertEachOrderSubmittedOnce(2);
     }
 
     public function test_the_wait_before_the_next_query_of_an_order_doubles_after_each_failed_resolution_up_to_the_maximum(): void
@@ -357,6 +358,7 @@ final class SubmissionResolutionTest extends TestCase
             'clientOrderId' => 'tm-'.$lapsingOrderId,
             'previousStatus' => 'submitting',
         ]])->once();
+        $this->assertEachOrderSubmittedOnce(2);
     }
 
     /**
@@ -414,6 +416,19 @@ final class SubmissionResolutionTest extends TestCase
     private function assertSubmittedOnce(): void
     {
         $this->assertCount(1, $this->brokerGateway->submissions(), 'The order was expected to be submitted once and never again.');
+    }
+
+    /**
+     * Every order of the scenario reached the broker in one submission at most.
+     */
+    private function assertEachOrderSubmittedOnce(int $orders): void
+    {
+        $submissionsPerOrder = [];
+        foreach ($this->brokerGateway->submissions() as $submission) {
+            $clientOrderId = $submission->clientOrderId->toString();
+            $submissionsPerOrder[$clientOrderId] = ($submissionsPerOrder[$clientOrderId] ?? 0) + 1;
+        }
+        $this->assertSame(array_fill(0, $orders, 1), array_values($submissionsPerOrder), 'Each order was expected to be submitted once and never again.');
     }
 
     private function recordQueuedSignalOutcomes(): void
