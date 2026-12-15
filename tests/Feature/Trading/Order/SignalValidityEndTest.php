@@ -10,18 +10,22 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
+use Tests\Feature\Trading\Order\Support\ConcurrentLapseHandler;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\TestCase;
+use Throwable;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\RecordSignalOutcomeJob;
+use TradeManeuver\Trading\Infrastructure\Messaging\LaravelDomainEventBus;
 
 /**
  * The scheduled time event "signal validity ends" against PostgreSQL, with the deterministic broker gateway in place of
@@ -104,6 +108,35 @@ final class SignalValidityEndTest extends TestCase
         $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $lapsingOrderId)->where('action', 'lapsed')->count());
         $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $expiringOrderId)->where('action', 'cancellation_started')->count());
         $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $expiringOrderId)->where('action', 'expired')->count());
+    }
+
+    public function test_when_another_operation_changes_an_order_at_the_same_time_the_time_event_leaves_it_to_the_next_run_and_ends_the_other_orders(): void
+    {
+        $this->addOrder('DEMO_A', self::VALID_UNTIL, '51.00');
+        $this->addOrder('DEMO_B', self::VALID_UNTIL, '35.00');
+        $changedConcurrently = $this->orderIdOf('DEMO_A');
+        ConcurrentLapseHandler::$orderId = $changedConcurrently;
+        $this->app->make(LaravelDomainEventBus::class)->listen(OrderLapsed::class, ConcurrentLapseHandler::class);
+        $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
+        $log = Log::spy();
+
+        $failure = null;
+        try {
+            $this->signalValidityEnds();
+        } catch (Throwable $thrown) {
+            $failure = $thrown;
+        } finally {
+            ConcurrentLapseHandler::$orderId = null;
+        }
+
+        $this->assertNull($failure, 'The time event was expected to leave the order to the next run and go on.');
+        $this->assertSame(['DEMO_A' => 'awaiting_approval', 'DEMO_B' => 'lapsed'], DB::table('trading_orders')->orderBy('instrument_symbol')->pluck('status', 'instrument_symbol')->all());
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'Another operation changed the order at the same time, so the next run of the time event "signal validity ends" handles it.'
+            && $context === ['orderId' => $changedConcurrently])->once();
+
+        $this->signalValidityEnds();
+
+        $this->assertSame('lapsed', $this->statusOf($changedConcurrently), 'The next run was expected to lapse the order.');
     }
 
     public function test_the_logs_and_audit_records_of_a_lapsed_and_an_expired_order_carry_their_identifiers(): void

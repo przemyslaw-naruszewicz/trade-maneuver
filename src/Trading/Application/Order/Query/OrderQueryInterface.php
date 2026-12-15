@@ -10,8 +10,8 @@ use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistExc
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 
 /**
- * Reads orders for the submission workflow and the time event "signal validity ends" without loading the aggregate. What it returns may be stale, so a command
- * still decides on the order itself.
+ * Reads orders for the submission workflow and the time event "signal validity ends" without loading the aggregate.
+ * What it returns may be stale, so a command still decides on the order itself.
  */
 interface OrderQueryInterface
 {
