@@ -21,7 +21,8 @@ use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 /**
  * The submission of approved orders to the broker and their execution there, through the queued submission and the
  * fills that the deterministic broker gateway of TradeSignalIntakeContext reports through the command bus, completely
- * or in parts, or its rejection of the orders it refuses. The trading sessions are those of the deterministic trading
+ * or in parts, or its rejection of the orders it refuses. A submission whose response is lost is resolved by the
+ * scheduled step that queries the order's status. The trading sessions are those of the deterministic trading
  * session calendar of TradeSignalIntakeContext.
  */
 final class OrderExecutionContext implements Context
@@ -87,6 +88,48 @@ final class OrderExecutionContext implements Context
         Assert::fail('The scheduled time event "a trading session opens" was expected in the schedule.');
     }
 
+    #[Given('the broker accepts the next order but its response to the submission is lost')]
+    public function theBrokerLosesTheNextSubmissionResponse(): void
+    {
+        $this->intake->brokerGateway()->loseNextSubmissionResponses(1);
+    }
+
+    /**
+     * Runs the scheduled step at the time of the scenario, as the scheduler would.
+     */
+    #[When('the scheduled step "uncertain submissions are resolved" runs')]
+    public function theScheduledStepUncertainSubmissionsAreResolvedRuns(): void
+    {
+        $application = $this->intake->application();
+        foreach ($application->make(Schedule::class)->events() as $event) {
+            if ($event->description === 'trading:uncertain-submission-resolution') {
+                $event->run($application);
+
+                return;
+            }
+        }
+        Assert::fail('The scheduled step "uncertain submissions are resolved" was expected in the schedule.');
+    }
+
+    #[Then('the order of the trade signal :alias is submitting')]
+    public function theOrderIsSubmitting(string $alias): void
+    {
+        $order = DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->sole();
+        Assert::assertSame('submitting', $order->status);
+        Assert::assertNull($order->broker_order_id);
+    }
+
+    #[Then('the broker received one status query for the order of the trade signal :alias')]
+    public function theBrokerReceivedOneStatusQuery(string $alias): void
+    {
+        $orderId = DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->value('id');
+        $queries = [];
+        foreach ($this->intake->brokerGateway()->statusQueries() as $clientOrderId) {
+            $queries[] = $clientOrderId->toString();
+        }
+        Assert::assertSame(['tm-'.$orderId], $queries);
+    }
+
     #[When('the broker reports the fills of its orders')]
     public function theBrokerReportsTheFills(): void
     {
@@ -136,12 +179,18 @@ final class OrderExecutionContext implements Context
     #[Then('the order of the trade signal :alias is filled with the executed quantity :executedQuantity of :quantity')]
     public function theOrderIsFilled(string $alias, int $executedQuantity, int $quantity): void
     {
+        $this->theOrderIsFilledAt($alias, $executedQuantity, $quantity, '2026-11-09T11:00:00Z');
+    }
+
+    #[Then('the order of the trade signal :alias is filled with the executed quantity :executedQuantity of :quantity at :endedAt')]
+    public function theOrderIsFilledAt(string $alias, int $executedQuantity, int $quantity, string $endedAt): void
+    {
         $order = DB::table('trading_orders')->where('trade_signal_id', TradeSignalMessageBuilder::idFor($alias))->sole();
         Assert::assertSame('filled', $order->status);
         Assert::assertSame('complete', $order->execution_progress);
         Assert::assertSame($executedQuantity, $order->executed_quantity);
         Assert::assertSame($quantity, $order->quantity);
-        Assert::assertSame('2026-11-09 11:00:00+00', $order->ended_at);
+        Assert::assertSame(CarbonImmutable::parse($endedAt)->format('Y-m-d H:i:s').'+00', $order->ended_at);
         Assert::assertSame('DEMO-BROKER-ORDER-1', $order->broker_order_id);
     }
 
