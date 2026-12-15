@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TradeManeuver\Trading\Infrastructure\Order;
 
+use Carbon\FactoryImmutable;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Container\Container;
@@ -207,15 +208,10 @@ final class BrowserTestOrderSeeder extends Seeder
         $this->simulatedBrokerStep->advance();
 
         $signalValidityEnded = $seededAt->modify(self::SIGNAL_VALIDITY_ENDS_AFTER);
-        $container->instance(ClockInterface::class, new readonly class($signalValidityEnded) implements ClockInterface
-        {
-            public function __construct(private DateTimeImmutable $now) {}
-
-            public function now(): DateTimeImmutable
-            {
-                return $this->now;
-            }
-        });
+        // A clock of its own that stands still at that time; the application's clock is not changed.
+        $clock = new FactoryImmutable;
+        $clock->setTestNow($signalValidityEnded);
+        $container->instance(ClockInterface::class, $clock);
         $container->make(SignalValidityEndOrchestrator::class)->endSignalValidityOfOrders();
         $container->make(SimulatedBrokerStep::class)->advance();
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($lapsedOrderId));
