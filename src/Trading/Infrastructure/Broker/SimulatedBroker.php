@@ -28,7 +28,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
  * Its orders are in its own PostgreSQL tables, because the application, the queue worker, and the scheduler are
  * separate processes that must see the same simulated broker. It writes them on a connection of its own, so they commit
  * independently of Trading's transactions, as a remote system's writes would, and it reads no Trading table, so that
- * it can later move to a separate service. {@see SimulatedBrokerStep} fills its orders and delivers the fills.
+ * it can later move to a separate service. {@see SimulatedBrokerStep} fills its orders and delivers the fills and the
+ * cancellations.
  */
 final readonly class SimulatedBroker implements BrokerGatewayInterface
 {
@@ -121,7 +122,24 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
         return new BrokerOrderId($order->broker_order_id);
     }
 
-    public function cancelOrder(ClientOrderId $clientOrderId): void {}
+    /**
+     * Cancels the remainder of the order at once if it is open; its next step confirms the cancellation. A request for
+     * an order that is no longer open, such as one already cancelled or filled completely, or for an order it does not
+     * hold, changes nothing.
+     *
+     * @throws BrokerUnavailableException when the simulated broker cannot record the cancellation
+     */
+    public function cancelOrder(ClientOrderId $clientOrderId): void
+    {
+        try {
+            $this->orders()->where('client_order_id', $clientOrderId->toString())->where('status', SimulatedBrokerStep::OPEN)->update([
+                'status' => SimulatedBrokerStep::CANCELLED,
+                'cancelled_at' => $this->clock->now()->format(self::TIME_FORMAT),
+            ]);
+        } catch (QueryException $exception) {
+            throw new BrokerUnavailableException('The simulated broker could not record the cancellation.', previous: $exception);
+        }
+    }
 
     private function orders(): Builder
     {

@@ -9,6 +9,7 @@ use Illuminate\Database\Query\Builder;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Throwable;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
@@ -17,14 +18,17 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 /**
  * The scheduled step of the simulated broker. It advances the open simulated orders according to their scripted
  * behavior, filling them at their limit price, then delivers each fill not yet delivered through the command bus, as
- * any broker gateway adapter does, with the order's executed quantity so far. The executed quantity is marked delivered
- * only after its command succeeds, so a failed delivery is repeated by the next step, and a repeated step does not
- * deliver a fill again. Should a step stop between the command and the mark, Trade Maneuver counts the fill delivered
- * again only once.
+ * any broker gateway adapter does, with the order's executed quantity so far, and then confirms each cancellation not
+ * yet confirmed whose fills are all delivered, with the order's executed quantity in all. A fill or a confirmation is
+ * marked delivered only after its command succeeds, so a failed delivery is repeated by the next step, and a repeated
+ * step does not deliver it again. Should a step stop between the command and the mark, Trade Maneuver counts what was
+ * delivered again only once.
  */
 final readonly class SimulatedBrokerStep
 {
     public const string OPEN = 'open';
+
+    public const string CANCELLED = 'cancelled';
 
     private const string FILLED = 'filled';
 
@@ -48,6 +52,7 @@ final readonly class SimulatedBrokerStep
         $this->fillOrdersScriptedToFillCompletely();
         $this->fillOrdersScriptedToFillPartly();
         $this->deliverFills();
+        $this->deliverCancellations();
     }
 
     private function fillOrdersScriptedToFillCompletely(): void
@@ -121,6 +126,33 @@ final readonly class SimulatedBrokerStep
                 continue;
             }
             $this->orders()->where('broker_order_id', $fill->broker_order_id)->update(['delivered_quantity' => $fill->executed_quantity]);
+        }
+    }
+
+    private function deliverCancellations(): void
+    {
+        $cancellations = $this->orders()
+            ->where('status', self::CANCELLED)
+            ->whereNull('cancellation_delivered_at')
+            ->whereColumn('delivered_quantity', 'executed_quantity')
+            ->orderBy('cancelled_at')
+            ->get(['broker_order_id', 'client_order_id', 'executed_quantity']);
+        /** @var object{broker_order_id: string, client_order_id: string, executed_quantity: int} $cancellation */
+        foreach ($cancellations as $cancellation) {
+            $clientOrderId = $cancellation->client_order_id;
+            try {
+                $this->commandBus->dispatch(new RecordOrderCancellationCommand(ClientOrderId::fromString($clientOrderId), ExecutedQuantity::of($cancellation->executed_quantity)));
+            } catch (Throwable $exception) {
+                // Any failure leaves the confirmation undelivered for the next step, so one does not stop the others.
+                $this->logger->error('The simulated broker could not confirm a cancellation. The next step confirms it again.', [
+                    'clientOrderId' => $clientOrderId,
+                    'brokerOrderId' => $cancellation->broker_order_id,
+                    'exception' => $exception,
+                ]);
+
+                continue;
+            }
+            $this->orders()->where('broker_order_id', $cancellation->broker_order_id)->update(['cancellation_delivered_at' => $this->now()]);
         }
     }
 

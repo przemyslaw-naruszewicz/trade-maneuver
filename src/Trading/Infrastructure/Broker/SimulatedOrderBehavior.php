@@ -19,6 +19,9 @@ enum SimulatedOrderBehavior: string
      */
     case FillPartly = 'fill_partly';
 
+    /** Accepted and never filled, so the whole order stays open. */
+    case NeverFill = 'never_fill';
+
     /** Rejected on submission, so the order is never open. */
     case Reject = 'reject';
 }

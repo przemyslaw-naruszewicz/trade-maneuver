@@ -133,7 +133,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertSame($accepted->toString(), $repeated->toString());
     }
 
-    public function test_the_shipped_catalogue_fills_an_order_for_demo_a_completely_at_its_limit_price_and_leaves_an_instrument_without_a_behavior_open(): void
+    public function test_the_shipped_catalogue_fills_an_order_for_demo_a_completely_at_its_limit_price_and_leaves_an_order_for_demo_c_open(): void
     {
         $gateway = $this->gateway();
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_A'));
