@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit\Trading\Order;
 
 use DateTimeImmutable;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
+use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
@@ -113,6 +116,66 @@ final class OrderSubmissionResolutionTest extends TestCase
         $this->assertSame('tm-'.OrderBuilder::ID, $rejected->clientOrderId->toString());
         $this->assertSame('The broker rejects every order for the instrument.', $rejected->rejection->reason());
         $this->assertSame(self::RESOLVED_AT, $rejected->rejectedAt->format('Y-m-d\TH:i:s.u\Z'));
+    }
+
+    public function test_an_order_found_completely_filled_ends_as_filled_with_the_entire_quantity_executed(): void
+    {
+        $order = OrderBuilder::submitting();
+        $recorder = new TestDomainEventRecorder;
+
+        $changed = $order->resolveSubmission(OrderStatusAtBroker::filled(new BrokerOrderId(self::BROKER_ORDER_ID), ExecutedQuantity::of(95)), self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+
+        $this->assertTrue($changed);
+        $this->assertTrue($order->hasEnded());
+        $state = $order->state();
+        $this->assertSame(OrderStatus::Filled, $state->status);
+        $this->assertSame(self::BROKER_ORDER_ID, $state->brokerOrderId?->toString());
+        $this->assertSame(ExecutionProgress::Complete, $state->executionProgress);
+        $this->assertSame(95, $state->executedQuantity->units());
+        $this->assertNull($state->cancellationReason);
+        $this->assertSame(self::RESOLVED_AT, $state->endedAt?->format('Y-m-d\TH:i:s.u\Z'));
+        $events = $recorder->events();
+        $this->assertCount(2, $events);
+        [$accepted, $filled] = $events;
+        $this->assertInstanceOf(OrderAccepted::class, $accepted);
+        $this->assertSame(self::BROKER_ORDER_ID, $accepted->brokerOrderId->toString());
+        $this->assertInstanceOf(OrderFilled::class, $filled);
+        $this->assertSame(OrderBuilder::ID, $filled->id->toString());
+        $this->assertSame(TradeSignalBuilder::ID, $filled->tradeSignalId->toString());
+        $this->assertSame('tm-'.OrderBuilder::ID, $filled->clientOrderId->toString());
+        $this->assertSame(self::BROKER_ORDER_ID, $filled->brokerOrderId->toString());
+        $this->assertSame(95, $filled->executedQuantity->units());
+        $this->assertSame(self::RESOLVED_AT, $filled->filledAt->format('Y-m-d\TH:i:s.u\Z'));
+    }
+
+    /**
+     * @return iterable<string, array{OrderStatusAtBroker, string}>
+     */
+    public static function answersThatContradictTheOrderQuantity(): iterable
+    {
+        $brokerOrderId = new BrokerOrderId(self::BROKER_ORDER_ID);
+        $order = 'the order "'.OrderBuilder::ID.'"';
+        yield 'filled with part of the quantity executed' => [OrderStatusAtBroker::filled($brokerOrderId, ExecutedQuantity::of(94)), 'The broker reports the order "'.OrderBuilder::ID.'" filled with the executed quantity 94, which is not its quantity 95.'];
+        yield 'open with more than the quantity executed' => [OrderStatusAtBroker::open($brokerOrderId, ExecutedQuantity::of(96)), 'The executed quantity 96 exceeds the quantity 95 of '.$order.'.'];
+        yield 'open with the entire quantity executed' => [OrderStatusAtBroker::open($brokerOrderId, ExecutedQuantity::of(95)), 'The broker reports the order "'.OrderBuilder::ID.'" open with the executed quantity 95, which leaves nothing of its quantity 95 open.'];
+    }
+
+    #[DataProvider('answersThatContradictTheOrderQuantity')]
+    public function test_an_answer_that_contradicts_the_order_quantity_is_refused_and_changes_nothing(OrderStatusAtBroker $answer, string $message): void
+    {
+        $order = OrderBuilder::submitting();
+        $before = $order->state();
+        $recorder = new TestDomainEventRecorder;
+
+        try {
+            $order->resolveSubmission($answer, self::validUntil(), new DateTimeImmutable(self::RESOLVED_AT), $recorder);
+            $this->fail('The answer was expected to be refused.');
+        } catch (InvalidOrderValueException $refusal) {
+            $this->assertSame($message, $refusal->getMessage());
+        }
+
+        $this->assertEquals($before, $order->state());
+        $this->assertSame([], $recorder->events());
     }
 
     public function test_an_answer_for_an_order_no_longer_submitting_changes_nothing(): void
