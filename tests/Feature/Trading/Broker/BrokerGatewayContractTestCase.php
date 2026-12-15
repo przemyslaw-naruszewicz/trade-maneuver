@@ -6,6 +6,7 @@ namespace Tests\Feature\Trading\Broker;
 
 use Tests\Support\Trading\CapturingCommandBus;
 use Tests\TestCase;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -34,15 +35,16 @@ abstract class BrokerGatewayContractTestCase extends TestCase
     /**
      * A broker gateway that lists DEMO_A as available and DEMO_H as unavailable, both quoted in EUR, knows no other
      * instrument on the exchange DEMO apart from those it scripts, fills every order for DEMO_A completely, fills
-     * every order for DEMO_B in parts, 12 units at its first report and 4 more at its second, and rejects every order
-     * for DEMO_D.
+     * every order for DEMO_B in parts, 12 units at its first report and 4 more at its second, accepts every order for
+     * DEMO_C and never fills it, and rejects every order for DEMO_D.
      */
     abstract protected function gateway(): BrokerGatewayInterface;
 
     /**
-     * Lets the broker gateway report the fills of the orders it accepted through the command bus, as the broker does.
+     * Lets the broker gateway report the fills of the orders it accepted and the cancellations it was asked for
+     * through the command bus, as the broker does.
      */
-    abstract protected function deliverFills(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void;
+    abstract protected function deliverBrokerReports(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void;
 
     public function test_a_submitted_order_is_accepted_under_a_broker_order_identity_of_its_own(): void
     {
@@ -94,7 +96,7 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D'));
         $commandBus = new CapturingCommandBus;
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertSame([], $commandBus->commands);
     }
@@ -105,7 +107,7 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
         $commandBus = new CapturingCommandBus;
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertNotEmpty($commandBus->commands, 'The fill was expected to be delivered.');
         foreach ($commandBus->commands as $command) {
@@ -120,14 +122,107 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $commandBus = new CapturingCommandBus;
         $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
 
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
         $this->assertEquals([new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12))], $commandBus->commands);
-        $this->deliverFills($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertEquals([
             new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12)),
             new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(16)),
         ], $commandBus->commands);
+    }
+
+    public function test_the_cancellation_of_a_partly_filled_order_is_confirmed_as_a_command_with_its_client_order_identity_and_the_executed_quantity(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 28));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12)),
+            new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::of(12)),
+        ], $commandBus->commands);
+    }
+
+    public function test_a_cancelled_order_gets_no_more_fills(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 28));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $gateway->cancelOrder($clientOrderId);
+
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $fills = array_values(array_filter($commandBus->commands, fn (object $command): bool => $command instanceof RecordOrderFillCommand));
+        $this->assertEquals([new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12))], $fills);
+    }
+
+    public function test_the_cancellation_of_an_order_with_no_fill_is_confirmed_with_the_executed_quantity_zero(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::none())], $commandBus->commands);
+    }
+
+    public function test_a_repeated_cancellation_request_changes_nothing(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertNotEmpty($commandBus->commands, 'The cancellation was expected to be confirmed.');
+        foreach ($commandBus->commands as $command) {
+            $this->assertEquals(new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::none()), $command);
+        }
+    }
+
+    public function test_a_cancellation_request_for_an_order_filled_completely_is_too_late_and_changes_nothing(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertNotEmpty($commandBus->commands, 'The fill was expected to be delivered.');
+        foreach ($commandBus->commands as $command) {
+            $this->assertEquals(new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(19)), $command);
+        }
+    }
+
+    public function test_a_cancellation_request_for_an_order_the_broker_does_not_hold_changes_nothing(): void
+    {
+        $gateway = $this->gateway();
+        $commandBus = new CapturingCommandBus;
+
+        $gateway->cancelOrder(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)));
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame([], $commandBus->commands);
     }
 
     public function test_the_lookup_of_an_available_instrument_returns_its_availability_and_quote_currency(): void
