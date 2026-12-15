@@ -17,6 +17,7 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
@@ -425,7 +426,9 @@ final class Order
     }
 
     /**
-     * The time event "signal validity ends" for the order.
+     * The time event "signal validity ends" for the order. An order awaiting approval or approved was never submitted,
+     * so it lapses, a terminal status, and records `OrderLapsed`. An order that is submitting or has ended changes
+     * nothing.
      *
      * @return bool whether it changed the order
      *
@@ -433,7 +436,23 @@ final class Order
      */
     public function endSignalValidity(DateTimeImmutable $validUntil, DateTimeImmutable $at, DomainEventRecorderInterface $recorder): bool
     {
-        return false;
+        if ($at < $validUntil) {
+            throw new SignalValidityNotEndedException(sprintf(
+                'The signal validity of the order "%s" ends at %s, so it has not ended at %s.',
+                $this->id->toString(),
+                $validUntil->format(DATE_ATOM),
+                $at->format(DATE_ATOM),
+            ));
+        }
+        $previousStatus = $this->status;
+        if ($previousStatus !== OrderStatus::AwaitingApproval && $previousStatus !== OrderStatus::Approved) {
+            return false;
+        }
+        $this->status = OrderStatus::Lapsed;
+        $this->endedAt = $at;
+        $recorder->record(new OrderLapsed($this->id, $this->tradeSignalId, $previousStatus, $at));
+
+        return true;
     }
 
     /**
