@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Trading\CapturingCommandBus;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -210,10 +211,77 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertSame([12, 12], DB::table('simulated_broker_orders')->orderBy('accepted_at')->pluck('executed_quantity')->all());
     }
 
+    public function test_the_shipped_catalogue_accepts_an_order_for_demo_c_and_never_fills_it(): void
+    {
+        $catalogue = config('trading.simulated_broker.instruments');
+        $this->assertIsArray($catalogue);
+        $demoC = array_values(array_filter($catalogue, fn (array $entry): bool => $entry['symbol'] === 'DEMO_C'));
+        $gateway = $this->gateway();
+        $commandBus = new CapturingCommandBus;
+
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame('never_fill', $demoC[0]['behavior'] ?? null);
+        $this->assertSame([0, 'open', null], self::simulatedOrder());
+        $this->assertSame([], $commandBus->commands);
+    }
+
+    /**
+     * @return iterable<string, array{string, int, int, int}>
+     */
+    public static function endingsOfTheCatalogue(): iterable
+    {
+        yield 'DEMO_B, with the partial quantity' => ['DEMO_B', 30, 2, 16];
+        yield 'DEMO_C, with quantity zero' => ['DEMO_C', 7, 2, 0];
+    }
+
+    #[DataProvider('endingsOfTheCatalogue')]
+    public function test_the_shipped_catalogue_lets_an_order_for_the_instrument_expire_with_the_executed_quantity(string $symbol, int $quantity, int $stepsBeforeCancellation, int $executedQuantity): void
+    {
+        $gateway = $this->gateway();
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, $symbol, $quantity));
+        for ($step = 0; $step < $stepsBeforeCancellation; $step++) {
+            $this->deliverBrokerReports($gateway, $commandBus);
+        }
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame([$executedQuantity, 'cancelled', $executedQuantity === 0 ? null : '10.38'], self::simulatedOrder());
+        $confirmations = array_values(array_filter($commandBus->commands, fn (object $command): bool => $command instanceof RecordOrderCancellationCommand));
+        $this->assertEquals([new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::of($executedQuantity))], $confirmations, 'The cancellation was expected to be confirmed once.');
+    }
+
+    public function test_a_cancellation_whose_confirmation_failed_is_confirmed_by_the_next_step(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $gateway->cancelOrder($clientOrderId);
+        $commandBus = new CapturingCommandBus;
+        $commandBus->failNextCommands(1);
+        $log = Log::spy();
+
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->assertSame([], $commandBus->commands);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::none())], $commandBus->commands);
+        $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context): bool => $message === 'The simulated broker could not confirm a cancellation. The next step confirms it again.'
+            && $context['clientOrderId'] === 'tm-'.self::FIRST_ORDER_ID
+            && is_string($context['brokerOrderId'])
+            && $context['exception']->getMessage() === CapturingCommandBus::FAILURE)->once();
+    }
+
     public function test_a_catalogue_entry_with_an_unknown_behavior_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, fill_partly, reject.');
+        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, fill_partly, never_fill, reject.');
 
         $this->simulatedBrokerWith([['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'DEMO_X']]);
     }
