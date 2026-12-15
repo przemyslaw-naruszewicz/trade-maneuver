@@ -81,6 +81,25 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_an_order_found_rejected_ends_as_rejected_with_order_rejected(): void
+    {
+        $this->brokerGateway->rejectOrders('DEMO_D');
+        $orderId = $this->submittingOrderOf('DEMO_D');
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+
+        $this->uncertainSubmissionsResolve();
+        $this->recordQueuedSignalOutcomes();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('rejected', $order->status);
+        $this->assertNull($order->broker_order_id);
+        $this->assertSame('2026-11-09 11:02:00+00', $order->ended_at);
+        $outcome = $this->onlySignalOutcome();
+        $this->assertSame('OrderRejected', $outcome['outcome']);
+        $this->assertArrayNotHasKey('executedQuantity', $outcome);
+        $this->assertSubmittedOnce();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, so the order stays submitting.
