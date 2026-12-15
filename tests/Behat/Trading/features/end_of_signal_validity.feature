@@ -56,3 +56,20 @@ Feature: End of signal validity
     And Trade Maneuver records the signal outcome of the trade signal "purchase"
     Then the order of the trade signal "purchase" is expired with the executed quantity 16 of 30
     And the trade signal "purchase" ends with one OrderExpired outcome with the executed quantity 16
+
+  Scenario: An open order with no fill expires with OrderExpired and quantity zero
+    Given the broker lists the instrument "DEMO_C" as available, quoted in "EUR"
+    And "demo-analytics" delivers the trade signal "purchase" with "instrument.symbol" set to "DEMO_C" and "referencePrice.amount" set to "27.00"
+    And Trade Maneuver evaluates the trade signal "purchase"
+    And the time is "2026-11-09T11:00:00Z"
+    And the operator approves the order of the trade signal "purchase" with the new limit price "27.40" EUR
+    And Trade Maneuver submits the order of the trade signal "purchase"
+    And the broker reports the fills of its orders
+    When the time is "2026-11-10T16:00:00Z"
+    And the scheduled time event "signal validity ends" runs
+    Then the order of the trade signal "purchase" is cancelling with the executed quantity 0 of 7
+    And the broker received a request to cancel the order of the trade signal "purchase"
+    When the broker confirms the cancellations of its orders
+    And Trade Maneuver records the signal outcome of the trade signal "purchase"
+    Then the order of the trade signal "purchase" is expired with the executed quantity 0 of 7
+    And the trade signal "purchase" ends with one OrderExpired outcome with the executed quantity 0
