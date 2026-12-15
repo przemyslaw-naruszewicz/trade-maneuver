@@ -155,7 +155,8 @@ This run takes a trade signal all the way to its signal outcome, locally and aga
 | Symbol | Behavior at the simulated broker | Ending |
 | --- | --- | --- |
 | `DEMO_A` | Accepted, then filled completely | `OrderFilled` |
-| `DEMO_B` | Accepted; the step fills 12 units at its first run and 4 more at its second, and leaves at least one unit open | Stays open with partial execution progress |
+| `DEMO_B` | Accepted; the step fills 12 units at its first run and 4 more at its second, and leaves at least one unit open | `OrderExpired` with the partial quantity when signal validity ends |
+| `DEMO_C` | Accepted, never filled | `OrderExpired` with quantity zero when signal validity ends |
 | `DEMO_D` | Rejected on submission | `OrderRejected` |
 
 The steps below use `DEMO_A`.
@@ -178,9 +179,28 @@ The steps below use `DEMO_A`.
 To see the other endings, publish the trade signal with `--symbol=DEMO_D` or `--symbol=DEMO_B` in step 2 and approve its order:
 
 - For `DEMO_D`, the simulated broker rejects the order when the queue worker submits it. The orders screen lists the order under terminal orders as rejected, and `demo-analytics:read-signal-outcomes` shows `OrderRejected`, without an executed quantity.
-- For `DEMO_B`, the next two runs of the step fill 12 units and then 4 more, but never the whole quantity. The orders screen lists the order under non-terminal orders as open, with partial execution progress and the executed quantity. The order stays open and has no signal outcome yet.
+- For `DEMO_B`, the next two runs of the step fill 12 units and then 4 more, but never the whole quantity. The orders screen lists the order under non-terminal orders as open, with partial execution progress and the executed quantity. The order stays open until its signal validity ends.
 
 `TRADING_SIMULATED_BROKER_STEP_INTERVAL_SECONDS` sets the step's interval: 1, 2, 5, 10, 15, 20, 30, or 60 seconds. The simulated broker keeps its orders in its own PostgreSQL table, `simulated_broker_orders`, so they survive a restart.
+
+### End of signal validity
+
+Every minute the scheduler raises the time event "signal validity ends" for orders whose trade signal validity has ended. An order still awaiting approval, or approved and waiting for a trading session, lapses, and its trade signal ends with `SignalDeclined` and the reason `SignalExpired`. An open order becomes cancelling, and Trade Maneuver asks the simulated broker to cancel the rest of it. The next run of the step confirms the cancellation, and the order expires with `OrderExpired` and the executed quantity, which may be zero. If the cancellation request fails, the order stays cancelling, and the next run of the time event sends the request again.
+
+To see these endings, publish trade signals whose validity ends five minutes later. Set the time in a variable first:
+
+```sh
+VALID_UNTIL="$(docker compose exec -T app php -r "echo gmdate('Y-m-d\TH:i:s\Z', time() + 300);")"
+docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_A --valid-until="$VALID_UNTIL"
+docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_B --valid-until="$VALID_UNTIL"
+docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_C --valid-until="$VALID_UNTIL"
+```
+
+During a trading session of `DEMO`, approve the `DEMO_B` and `DEMO_C` orders as soon as they await approval, and leave the `DEMO_A` order undecided. Within a minute after the validity ends, the orders screen lists the `DEMO_A` order as lapsed. The `DEMO_B` and `DEMO_C` orders are cancelling for a moment and then expired, with an executed quantity of 16 and 0. If the `DEMO_A` order's approve or refuse form is open when the order lapses, the next update closes the form and says that the decision was not applied. Read the signal outcomes:
+
+```sh
+docker compose exec app php artisan demo-analytics:read-signal-outcomes
+```
 
 ### Trading sessions
 
