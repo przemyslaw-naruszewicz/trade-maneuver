@@ -8,6 +8,7 @@ use Carbon\FactoryImmutable;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Console\Scheduling\CallbackEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Hashing\Hasher;
@@ -46,6 +47,8 @@ use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderF
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderStatusAtBroker\RecordOrderStatusAtBrokerCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderStatusAtBroker\RecordOrderStatusAtBrokerCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\StartOrderSubmission\StartOrderSubmissionCommand;
@@ -95,6 +98,7 @@ use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignal
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\SignalValidityEnd\SignalValidityEndOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\SubmissionResolution\SubmissionResolutionOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
 use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
@@ -173,6 +177,7 @@ final class TradingServiceProvider extends ServiceProvider
         RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
         EndOrderSignalValidityCommand::class => EndOrderSignalValidityCommandHandler::class,
         RecordOrderCancellationCommand::class => RecordOrderCancellationCommandHandler::class,
+        RecordOrderStatusAtBrokerCommand::class => RecordOrderStatusAtBrokerCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
         EvaluateTradeSignalValidityAndDirectionCommand::class => EvaluateTradeSignalValidityAndDirectionCommandHandler::class,
@@ -317,6 +322,7 @@ final class TradingServiceProvider extends ServiceProvider
         // submit it.
         $this->callAfterResolving(Schedule::class, $this->scheduleSignalValidityEnd(...));
         $this->callAfterResolving(Schedule::class, $this->scheduleTradingSessionOpening(...));
+        $this->callAfterResolving(Schedule::class, $this->scheduleUncertainSubmissionResolution(...));
         $this->loadMigrationsFrom(dirname(__DIR__).'/Resources/Migrations');
         $this->loadRoutesFrom(dirname(__DIR__, 2).'/Ui/Http/routes.php');
         Blade::anonymousComponentPath(resource_path('views/trading/components'), 'trading');
@@ -402,27 +408,48 @@ final class TradingServiceProvider extends ServiceProvider
     }
 
     /**
+     * The scheduler runs the step that resolves uncertain submissions at the configured interval. A run still going
+     * when the next one is due makes the next one skip.
+     */
+    private function scheduleUncertainSubmissionResolution(Schedule $schedule): void
+    {
+        $resolution = $schedule->call(fn () => $this->app->make(SubmissionResolutionOrchestrator::class)->resolveUncertainSubmissions())
+            ->name('trading:uncertain-submission-resolution')
+            ->withoutOverlapping();
+        $this->runEveryConfiguredInterval($resolution, 'trading.submission_resolution.interval_seconds');
+    }
+
+    /**
      * The scheduler runs the simulated broker's step at the configured interval. A step still running when the next
      * one is due makes the next one skip.
      */
     private function scheduleSimulatedBrokerStep(Schedule $schedule): void
     {
-        // The configuration file reads the interval as an integer.
-        $seconds = $this->app->make('config')->get('trading.simulated_broker.step_interval_seconds');
         $step = $schedule->call(fn () => $this->app->make(SimulatedBrokerStep::class)->advance())
             ->name('trading:simulated-broker-step')
             ->withoutOverlapping();
+        $this->runEveryConfiguredInterval($step, 'trading.simulated_broker.step_interval_seconds');
+    }
+
+    /**
+     * Runs the scheduled event at the interval in seconds that the configuration key holds, one the scheduler offers.
+     */
+    private function runEveryConfiguredInterval(CallbackEvent $event, string $key): void
+    {
+        // The configuration file reads the interval as an integer.
+        $seconds = $this->app->make('config')->get($key);
         match ($seconds) {
-            1 => $step->everySecond(),
-            2 => $step->everyTwoSeconds(),
-            5 => $step->everyFiveSeconds(),
-            10 => $step->everyTenSeconds(),
-            15 => $step->everyFifteenSeconds(),
-            20 => $step->everyTwentySeconds(),
-            30 => $step->everyThirtySeconds(),
-            60 => $step->everyMinute(),
+            1 => $event->everySecond(),
+            2 => $event->everyTwoSeconds(),
+            5 => $event->everyFiveSeconds(),
+            10 => $event->everyTenSeconds(),
+            15 => $event->everyFifteenSeconds(),
+            20 => $event->everyTwentySeconds(),
+            30 => $event->everyThirtySeconds(),
+            60 => $event->everyMinute(),
             default => throw new InvalidArgumentException(sprintf(
-                'trading.simulated_broker.step_interval_seconds must be one of 1, 2, 5, 10, 15, 20, 30, or 60, and it is %d.',
+                '%s must be one of 1, 2, 5, 10, 15, 20, 30, or 60, and it is %d.',
+                $key,
                 $seconds,
             )),
         };

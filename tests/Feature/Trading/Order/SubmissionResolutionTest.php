@@ -1,0 +1,164 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Trading\Order;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
+use Tests\Feature\Trading\Order\Support\OrderDecisions;
+use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
+use Tests\Support\Trading\DeterministicBrokerGateway;
+use Tests\Support\Trading\DeterministicTradingSessionCalendar;
+use Tests\TestCase;
+use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
+use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
+use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\RecordSignalOutcomeJob;
+
+/**
+ * The scheduled step that resolves uncertain submissions by status queries, against PostgreSQL, with the deterministic
+ * broker gateway in place of the broker and the deterministic trading session calendar, which has DEMO open. Orders are
+ * submitted at 2026-11-09T11:00:00Z, and the signal validity of each ends at 2026-11-10T16:00:00Z. The step runs every
+ * 60 seconds, queries an order submitting for at least 120 seconds, and waits at most 240 seconds between the queries
+ * of an order. The order of a trade signal with the reference price 80.00 EUR has the limit price 81.60 EUR and the
+ * quantity 12 under the settings 1000.00 EUR and 2 %.
+ */
+final class SubmissionResolutionTest extends TestCase
+{
+    use OperatorAccounts;
+    use OrderDecisions;
+    use OrdersAwaitingApproval;
+    use RefreshDatabase;
+
+    private const string SUBMITTED_AT = '2026-11-09T11:00:00Z';
+
+    private const string AFTER_GRACE_PERIOD = '2026-11-09T11:02:00Z';
+
+    private const string VALID_UNTIL = '2026-11-10T16:00:00Z';
+
+    private DeterministicBrokerGateway $brokerGateway;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'trading.submission_resolution.interval_seconds' => 60,
+            'trading.submission_resolution.grace_period_seconds' => 120,
+            'trading.submission_resolution.max_backoff_seconds' => 240,
+        ]);
+        $this->travelTo(CarbonImmutable::parse(self::SUBMITTED_AT));
+        $this->brokerGateway = new DeterministicBrokerGateway;
+        $this->app->instance(BrokerGatewayInterface::class, $this->brokerGateway);
+        $this->app->instance(TradingSessionCalendarInterface::class, new DeterministicTradingSessionCalendar);
+        $this->createEnrolledOperator();
+        $this->addTheInvestmentConfiguration();
+    }
+
+    public function test_an_order_found_open_with_part_of_its_quantity_executed_becomes_open_with_partial_execution_progress(): void
+    {
+        $this->brokerGateway->executeOnAcceptance('DEMO_A', 5);
+        $orderId = $this->submittingOrderOf('DEMO_A');
+        $this->travelTo(CarbonImmutable::parse(self::AFTER_GRACE_PERIOD));
+
+        $this->uncertainSubmissionsResolve();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('open', $order->status);
+        $this->assertSame('DEMO-BROKER-ORDER-1', $order->broker_order_id);
+        $this->assertSame('partial', $order->execution_progress);
+        $this->assertSame(5, $order->executed_quantity);
+        $this->assertSame(12, $order->quantity);
+        $this->assertNull($order->ended_at);
+        $this->assertSame(['tm-'.$orderId], $this->statusQueries());
+        $this->assertSame(0, $this->recordingJobs(), 'An open order has no signal outcome yet.');
+        $this->assertSubmittedOnce();
+    }
+
+    /**
+     * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
+     * broker, which handles the submission, but whose response is lost, so the order stays submitting.
+     */
+    private function submittingOrderOf(string $symbol, string $referencePrice = '80.00'): string
+    {
+        $this->addOrder($symbol, self::VALID_UNTIL, $referencePrice);
+        $orderId = $this->orderIdOf($symbol);
+        $this->approveOrderOf($symbol);
+        $this->brokerGateway->loseNextSubmissionResponses(1);
+        $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
+        DB::table('jobs')->delete();
+        $this->assertSame('submitting', $this->statusOf($orderId));
+
+        return $orderId;
+    }
+
+    /**
+     * Runs the scheduled step that resolves uncertain submissions, as the scheduler does.
+     */
+    private function uncertainSubmissionsResolve(): void
+    {
+        foreach ($this->app->make(Schedule::class)->events() as $event) {
+            if ($event->description === 'trading:uncertain-submission-resolution') {
+                $event->run($this->app);
+
+                return;
+            }
+        }
+        $this->fail('The scheduled step that resolves uncertain submissions was expected in the schedule.');
+    }
+
+    private function assertSubmittedOnce(): void
+    {
+        $this->assertCount(1, $this->brokerGateway->submissions(), 'The order was expected to be submitted once and never again.');
+    }
+
+    private function recordQueuedSignalOutcomes(): void
+    {
+        foreach (DB::table('jobs')->orderBy('id')->pluck('payload') as $payload) {
+            $job = unserialize(json_decode((string) $payload, true, 512, JSON_THROW_ON_ERROR)['data']['command']);
+            if ($job instanceof RecordSignalOutcomeJob) {
+                $job->handle($this->app->make(CommandBusInterface::class));
+            }
+        }
+    }
+
+    /**
+     * @return array<string, mixed> the payload of the only signal outcome message
+     */
+    private function onlySignalOutcome(): array
+    {
+        $payloads = DB::table('trading_outbox_messages')->pluck('payload');
+        $this->assertCount(1, $payloads, 'One signal outcome was expected.');
+
+        return json_decode((string) $payloads->first(), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private function recordingJobs(): int
+    {
+        return DB::table('jobs')->where('payload', 'like', '%RecordSignalOutcomeJob%')->count();
+    }
+
+    private function statusOf(string $orderId): string
+    {
+        return (string) DB::table('trading_orders')->where('id', $orderId)->value('status');
+    }
+
+    /**
+     * @return list<string> the client order identities of the status queries the broker received, in order
+     */
+    private function statusQueries(): array
+    {
+        $queries = [];
+        foreach ($this->brokerGateway->statusQueries() as $clientOrderId) {
+            $queries[] = $clientOrderId->toString();
+        }
+
+        return $queries;
+    }
+}

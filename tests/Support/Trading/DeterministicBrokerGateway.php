@@ -21,9 +21,10 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
  * The broker gateway that tests script: it knows only the instruments a test lists, fails the lookups, submissions,
- * and cancellation requests a test asks it to fail, rejects the orders of the instruments a test names, reports the
- * fills of the orders of the instruments a test names, completely or in parts, and confirms the cancellations it was
- * asked for.
+ * cancellation requests, and status queries a test asks it to fail, loses the responses to the submissions a test
+ * names, rejects the orders of the instruments a test names, reports the fills of the orders of the instruments a test
+ * names, completely or in parts, executes or cancels the orders of the instruments a test names on acceptance, answers
+ * status queries, and confirms the cancellations it was asked for.
  */
 final class DeterministicBrokerGateway implements BrokerGatewayInterface
 {
@@ -73,6 +74,14 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
 
     /** @var array<string, int> the units executed as soon as an order is accepted, by symbol */
     private array $executedOnAcceptanceBySymbol = [];
+
+    private int $submissionResponsesToLose = 0;
+
+    /** @var array<string, true> by symbol */
+    private array $symbolsCancelledOnItsOwn = [];
+
+    /** @var array<string, true> the orders the broker cancelled on its own, by client order identity */
+    private array $ordersCancelledOnItsOwn = [];
 
     /** @var list<ClientOrderId> */
     private array $statusQueries = [];
@@ -135,9 +144,37 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     }
 
     /**
+     * The broker handles the next submissions, accepting or rejecting each order, but their responses are lost, so
+     * each fails as a timeout does.
+     */
+    public function loseNextSubmissionResponses(int $count): void
+    {
+        $this->submissionResponsesToLose = $count;
+    }
+
+    /**
+     * The broker executes the units of every order for the instrument as soon as it accepts the order, and reports them
+     * only when asked for the order's status or when it next reports its fills.
+     */
+    public function executeOnAcceptance(string $symbol, int $units): void
+    {
+        $this->executedOnAcceptanceBySymbol[$symbol] = $units;
+    }
+
+    /**
+     * The broker cancels every order for the instrument on its own as soon as it accepts it, after the units it executes
+     * on acceptance, and reports the cancellation only when asked for the order's status.
+     */
+    public function cancelOrdersOnItsOwn(string $symbol): void
+    {
+        $this->symbolsCancelledOnItsOwn[$symbol] = true;
+    }
+
+    /**
      * Records every submission. A scripted timeout leaves the order unaccepted, and an order for an instrument whose
      * orders the test rejects is rejected; otherwise the order is accepted once for its client order identity, with the
-     * broker order identity DEMO-BROKER-ORDER-1 for the first, and so on.
+     * broker order identity DEMO-BROKER-ORDER-1 for the first, and so on. A scripted loss of the response fails the
+     * submission after the broker handled it.
      */
     public function submitOrder(OrderSubmission $submission): BrokerOrderId|OrderRejection
     {
@@ -147,17 +184,33 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
 
             throw new BrokerUnavailableException('The broker did not answer the submission in time.');
         }
-        $rejection = $this->rejectionsBySymbol[$submission->instrument->symbol()] ?? null;
+        $result = $this->handleSubmission($submission);
+        if ($this->submissionResponsesToLose > 0) {
+            $this->submissionResponsesToLose--;
+
+            throw new BrokerUnavailableException('The response of the broker to the submission was lost.');
+        }
+
+        return $result;
+    }
+
+    private function handleSubmission(OrderSubmission $submission): BrokerOrderId|OrderRejection
+    {
+        $clientOrderId = $submission->clientOrderId->toString();
+        $symbol = $submission->instrument->symbol();
+        $rejection = $this->rejectionsBySymbol[$symbol] ?? null;
         if ($rejection !== null) {
-            $this->rejectedOrders[$submission->clientOrderId->toString()] = $rejection;
+            $this->rejectedOrders[$clientOrderId] = $rejection;
 
             return $rejection;
         }
-        $clientOrderId = $submission->clientOrderId->toString();
         $this->acceptedOrders[$clientOrderId] ??= [
             'brokerOrderId' => new BrokerOrderId(sprintf('DEMO-BROKER-ORDER-%d', count($this->acceptedOrders) + 1)),
             'submission' => $submission,
         ];
+        if (isset($this->symbolsCancelledOnItsOwn[$symbol])) {
+            $this->ordersCancelledOnItsOwn[$clientOrderId] = true;
+        }
 
         return $this->acceptedOrders[$clientOrderId]['brokerOrderId'];
     }
@@ -195,7 +248,7 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     public function deliverFills(CommandBusInterface $commandBus): void
     {
         foreach ($this->acceptedOrders as $clientOrderId => $order) {
-            if (isset($this->cancelledOrders[$clientOrderId])) {
+            if (isset($this->cancelledOrders[$clientOrderId]) || isset($this->ordersCancelledOnItsOwn[$clientOrderId])) {
                 continue;
             }
             $submission = $order['submission'];
@@ -303,7 +356,7 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
         $executedQuantity = ExecutedQuantity::of($this->executedQuantityOf($key, $order['submission']));
 
         return match (true) {
-            isset($this->cancelledOrders[$key]) => OrderStatusAtBroker::cancelled($order['brokerOrderId'], $executedQuantity),
+            isset($this->cancelledOrders[$key]), isset($this->ordersCancelledOnItsOwn[$key]) => OrderStatusAtBroker::cancelled($order['brokerOrderId'], $executedQuantity),
             $executedQuantity->units() === $order['submission']->quantity->units() => OrderStatusAtBroker::filled($order['brokerOrderId'], $executedQuantity),
             default => OrderStatusAtBroker::open($order['brokerOrderId'], $executedQuantity),
         };
