@@ -7,6 +7,7 @@ namespace TradeManeuver\Trading\Domain\Order\Dto;
 use DateTimeImmutable;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
+use TradeManeuver\Trading\Domain\Order\Enum\CancellationReason;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
@@ -27,6 +28,8 @@ final readonly class OrderStateDto
         public ?BrokerOrderId $brokerOrderId,
         public ExecutionProgress $executionProgress,
         public ExecutedQuantity $executedQuantity,
+        // Why Trade Maneuver asked the broker to cancel the order; null when it never did.
+        public ?CancellationReason $cancellationReason,
         public OrderDirection $direction,
         public Instrument $instrument,
         public LimitPrice $limitPrice,

@@ -100,6 +100,7 @@ final class OrderRepository implements OrderRepositoryInterface
                 $model->broker_order_id === null ? null : new BrokerOrderId($model->broker_order_id),
                 ExecutionProgress::from($model->execution_progress),
                 ExecutedQuantity::of($model->executed_quantity),
+                null,
                 OrderDirection::from($model->direction),
                 new Instrument($model->instrument_symbol, new Mic($model->instrument_mic)),
                 LimitPrice::of($model->limit_price, $model->currency),

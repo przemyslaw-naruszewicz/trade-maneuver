@@ -337,6 +337,7 @@ final class OrderStateTest extends TestCase
             $brokerOrderId === null ? null : new BrokerOrderId($brokerOrderId),
             $executionProgress,
             ExecutedQuantity::of($executedQuantity),
+            null,
             $state->direction,
             $state->instrument,
             $state->limitPrice,

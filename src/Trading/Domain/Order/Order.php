@@ -9,6 +9,7 @@ use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\InvestmentConfigurationId;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Dto\OrderStateDto;
+use TradeManeuver\Trading\Domain\Order\Enum\CancellationReason;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
@@ -26,6 +27,7 @@ use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderTransitionException
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\OrderNotAwaitingApprovalException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
+use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityNotEndedException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
@@ -51,6 +53,7 @@ final class Order
         private ?BrokerOrderId $brokerOrderId,
         private ExecutionProgress $executionProgress,
         private ExecutedQuantity $executedQuantity,
+        private ?CancellationReason $cancellationReason,
         private readonly OrderDirection $direction,
         private readonly Instrument $instrument,
         private LimitPrice $limitPrice,
@@ -93,6 +96,7 @@ final class Order
             null,
             ExecutionProgress::None,
             ExecutedQuantity::none(),
+            null,
             OrderDirection::Buy,
             $instrument,
             $limitPrice,
@@ -133,6 +137,7 @@ final class Order
             OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial]],
             OrderStatus::Filled => [true, true, [ExecutionProgress::Complete]],
             OrderStatus::RefusedByOperator, OrderStatus::Rejected => [true, false, [ExecutionProgress::None]],
+            OrderStatus::Cancelling, OrderStatus::Expired, OrderStatus::Lapsed => [$state->endedAt !== null, $state->brokerOrderId !== null, ExecutionProgress::cases()],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it must %shave an end time.',
@@ -170,6 +175,7 @@ final class Order
             $state->brokerOrderId,
             $state->executionProgress,
             $state->executedQuantity,
+            $state->cancellationReason,
             $state->direction,
             $state->instrument,
             $state->limitPrice,
@@ -218,6 +224,7 @@ final class Order
             $this->brokerOrderId,
             $this->executionProgress,
             $this->executedQuantity,
+            $this->cancellationReason,
             $this->direction,
             $this->instrument,
             $this->limitPrice,
@@ -415,6 +422,37 @@ final class Order
         ));
 
         return true;
+    }
+
+    /**
+     * The time event "signal validity ends" for the order.
+     *
+     * @return bool whether it changed the order
+     *
+     * @throws SignalValidityNotEndedException when the signal validity has not ended at the time given
+     */
+    public function endSignalValidity(DateTimeImmutable $validUntil, DateTimeImmutable $at, DomainEventRecorderInterface $recorder): bool
+    {
+        return false;
+    }
+
+    /**
+     * The client order identity under which the broker is asked to cancel the order while it is cancelling; null for
+     * an order in any other status.
+     */
+    public function cancellationToRequest(): ?ClientOrderId
+    {
+        return null;
+    }
+
+    /**
+     * Records the broker's confirmation that it cancelled the remainder of a cancelling order.
+     *
+     * @return bool whether the confirmation changed the order
+     */
+    public function confirmCancellation(ExecutedQuantity $executedQuantity, DateTimeImmutable $cancelledAt, DomainEventRecorderInterface $recorder): bool
+    {
+        return false;
     }
 
     /**
