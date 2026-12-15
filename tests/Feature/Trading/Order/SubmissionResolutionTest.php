@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
@@ -145,16 +146,47 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSubmittedOnce();
     }
 
+    public function test_an_order_the_broker_does_not_know_stays_submitting_and_its_status_is_queried_again_with_backoff(): void
+    {
+        $orderId = $this->submittingOrderOf('DEMO_A', brokerReceivesIt: false);
+        $signalId = $this->tradeSignalIdOf($orderId);
+        $log = Log::spy();
+
+        foreach (['11:02:00', '11:03:00', '11:04:00', '11:05:00'] as $time) {
+            $this->travelTo(CarbonImmutable::parse('2026-11-09T'.$time.'Z'));
+            $this->uncertainSubmissionsResolve();
+        }
+
+        $this->assertSame('submitting', $this->statusOf($orderId));
+        $this->assertSame(['tm-'.$orderId, 'tm-'.$orderId, 'tm-'.$orderId], $this->statusQueries(), 'The status was expected to be queried at 11:02, at 11:03, and after a doubled wait at 11:05.');
+        $this->assertSame(0, $this->recordingJobs());
+        foreach ([[1, '2026-11-09T11:02:30+00:00'], [2, '2026-11-09T11:04:30+00:00'], [3, '2026-11-09T11:08:30+00:00']] as [$failedResolutions, $nextQueryAt]) {
+            $log->shouldHaveReceived('error', ['The broker does not know an order whose submission is uncertain. The order stays submitting, and its status is queried again later.', [
+                'signalId' => $signalId,
+                'orderId' => $orderId,
+                'clientOrderId' => 'tm-'.$orderId,
+                'failedResolutions' => $failedResolutions,
+                'nextQueryAt' => $nextQueryAt,
+            ]])->once();
+        }
+        $this->assertSubmittedOnce();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
-     * broker, which handles the submission, but whose response is lost, so the order stays submitting.
+     * broker, which handles the submission, but whose response is lost, or which never receives the submission, so the
+     * order stays submitting.
      */
-    private function submittingOrderOf(string $symbol, string $referencePrice = '80.00'): string
+    private function submittingOrderOf(string $symbol, string $referencePrice = '80.00', bool $brokerReceivesIt = true): string
     {
         $this->addOrder($symbol, self::VALID_UNTIL, $referencePrice);
         $orderId = $this->orderIdOf($symbol);
         $this->approveOrderOf($symbol);
-        $this->brokerGateway->loseNextSubmissionResponses(1);
+        if ($brokerReceivesIt) {
+            $this->brokerGateway->loseNextSubmissionResponses(1);
+        } else {
+            $this->brokerGateway->timeOutNextSubmissions(1);
+        }
         $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
         DB::table('jobs')->delete();
         $this->assertSame('submitting', $this->statusOf($orderId));
