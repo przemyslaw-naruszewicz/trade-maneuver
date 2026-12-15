@@ -14,6 +14,8 @@ use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\Reco
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
+use TradeManeuver\Trading\Domain\Order\Enum\StatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
@@ -60,6 +62,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
     {
         yield 'DEMO_B' => ['DEMO_B'];
         yield 'DEMO_C' => ['DEMO_C'];
+        yield 'DEMO_F' => ['DEMO_F'];
     }
 
     #[DataProvider('instrumentsOfTheBrowserTests')]
@@ -209,6 +212,47 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertSame([12, 12], DB::table('simulated_broker_orders')->orderBy('accepted_at')->pluck('executed_quantity')->all());
+    }
+
+    public function test_the_shipped_catalogue_accepts_an_order_for_demo_f_loses_the_response_and_fills_it_completely_only_at_the_first_step_after_a_status_query_finds_it(): void
+    {
+        $gateway = $this->gateway();
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+
+        try {
+            $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_F', 12));
+            $this->fail('The response to the submission of an order for DEMO_F was expected to be lost.');
+        } catch (BrokerUnavailableException $lost) {
+            $this->assertSame('The response of the simulated broker to the submission was lost.', $lost->getMessage());
+        }
+        $commandBus = new CapturingCommandBus;
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->assertSame([0, 'open', null], self::simulatedOrder(), 'No fill was expected before a status query finds the order.');
+        $this->assertSame([], $commandBus->commands);
+
+        $this->assertEquals(StatusAtBroker::Open, $gateway->queryOrderStatus($clientOrderId)->status());
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame([12, 'filled', '10.38'], self::simulatedOrder());
+        $this->assertEquals([new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(12))], $commandBus->commands);
+        $this->assertSame(1, DB::table('simulated_broker_orders')->where('client_order_id', 'tm-'.self::FIRST_ORDER_ID)->count());
+    }
+
+    public function test_a_status_query_for_an_order_the_simulated_broker_does_not_hold_does_not_let_another_order_for_demo_f_fill(): void
+    {
+        $gateway = $this->gateway();
+        try {
+            $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_F', 12));
+        } catch (BrokerUnavailableException) {
+        }
+
+        $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::SECOND_ORDER_ID)));
+        $commandBus = new CapturingCommandBus;
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame([0, 'open', null], self::simulatedOrder());
     }
 
     public function test_the_shipped_catalogue_accepts_an_order_for_demo_c_and_never_fills_it(): void
