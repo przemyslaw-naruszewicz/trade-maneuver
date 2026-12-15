@@ -21,6 +21,7 @@ use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\RecordSignalOutcomeJob;
 
 /**
  * The scheduled time event "signal validity ends" against PostgreSQL, with the deterministic broker gateway in place of
@@ -82,6 +83,28 @@ final class SignalValidityEndTest extends TestCase
         $this->assertSame(1, $this->recordingJobs(), 'The expiry was expected to queue the recording of the signal outcome once.');
     }
 
+    public function test_running_the_time_event_twice_produces_one_signal_outcome_for_each_order(): void
+    {
+        $this->addOrder('DEMO_B', self::VALID_UNTIL, '35.00');
+        $lapsingOrderId = $this->orderIdOf('DEMO_B');
+        $expiringOrderId = $this->openOrderOf('DEMO_A');
+        $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
+
+        $this->signalValidityEnds();
+        $this->signalValidityEnds();
+        $this->brokerGateway->confirmCancellations($this->app->make(CommandBusInterface::class));
+        $this->brokerGateway->confirmCancellations($this->app->make(CommandBusInterface::class));
+        $this->recordQueuedSignalOutcomes();
+
+        $this->assertSame(['lapsed', 'expired'], [$this->statusOf($lapsingOrderId), $this->statusOf($expiringOrderId)]);
+        $this->assertSame(['SignalDeclined', 'OrderExpired'], DB::table('trading_outbox_messages')->orderBy('id')->pluck('payload')->map(
+            fn (string $payload): string => json_decode($payload, true, 512, JSON_THROW_ON_ERROR)['outcome'],
+        )->all(), 'Each order was expected to give its trade signal one signal outcome.');
+        $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $lapsingOrderId)->where('action', 'lapsed')->count());
+        $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $expiringOrderId)->where('action', 'cancellation_started')->count());
+        $this->assertSame(1, DB::table('trading_audit_records')->where('entity_id', $expiringOrderId)->where('action', 'expired')->count());
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price 51.00 EUR, approves it, and submits
      * it to the broker, which accepts it.
@@ -111,6 +134,16 @@ final class SignalValidityEndTest extends TestCase
             }
         }
         $this->fail('The time event "signal validity ends" was expected in the schedule.');
+    }
+
+    private function recordQueuedSignalOutcomes(): void
+    {
+        foreach (DB::table('jobs')->orderBy('id')->pluck('payload') as $payload) {
+            $job = unserialize(json_decode((string) $payload, true, 512, JSON_THROW_ON_ERROR)['data']['command']);
+            if ($job instanceof RecordSignalOutcomeJob) {
+                $job->handle($this->app->make(CommandBusInterface::class));
+            }
+        }
     }
 
     private function recordingJobs(): int
