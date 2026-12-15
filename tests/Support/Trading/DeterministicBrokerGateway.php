@@ -14,6 +14,7 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -257,6 +258,11 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     public function cancellationRequests(): array
     {
         return $this->cancellationRequests;
+    }
+
+    public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker
+    {
+        return OrderStatusAtBroker::open(new BrokerOrderId('stub'), ExecutedQuantity::none());
     }
 
     private function reportFill(CommandBusInterface $commandBus, OrderSubmission $submission, int $executedQuantity): void

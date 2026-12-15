@@ -12,6 +12,7 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\BrokerageAccount;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
+use TradeManeuver\Trading\Domain\Order\Enum\StatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
@@ -223,6 +224,90 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $this->deliverBrokerReports($gateway, $commandBus);
 
         $this->assertSame([], $commandBus->commands);
+    }
+
+    public function test_a_status_query_finds_an_accepted_order_open_under_its_broker_order_identity_with_nothing_executed(): void
+    {
+        $gateway = $this->gateway();
+        $brokerOrderId = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+        $this->assertInstanceOf(BrokerOrderId::class, $brokerOrderId);
+
+        $answer = $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)));
+
+        $this->assertSame(StatusAtBroker::Open, $answer->status());
+        $this->assertSame($brokerOrderId->toString(), $answer->brokerOrderId()->toString());
+        $this->assertSame(0, $answer->executedQuantity()->units());
+    }
+
+    public function test_a_status_query_finds_a_partly_filled_order_open_with_the_quantity_executed_so_far(): void
+    {
+        $gateway = $this->gateway();
+        $brokerOrderId = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 28));
+        $this->assertInstanceOf(BrokerOrderId::class, $brokerOrderId);
+        $this->deliverBrokerReports($gateway, new CapturingCommandBus);
+
+        $answer = $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)));
+
+        $this->assertSame(StatusAtBroker::Open, $answer->status());
+        $this->assertSame($brokerOrderId->toString(), $answer->brokerOrderId()->toString());
+        $this->assertSame(12, $answer->executedQuantity()->units());
+    }
+
+    public function test_a_status_query_finds_a_completely_filled_order_filled_with_its_entire_quantity_executed(): void
+    {
+        $gateway = $this->gateway();
+        $brokerOrderId = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        $this->assertInstanceOf(BrokerOrderId::class, $brokerOrderId);
+        $this->deliverBrokerReports($gateway, new CapturingCommandBus);
+
+        $answer = $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)));
+
+        $this->assertSame(StatusAtBroker::Filled, $answer->status());
+        $this->assertSame($brokerOrderId->toString(), $answer->brokerOrderId()->toString());
+        $this->assertSame(19, $answer->executedQuantity()->units());
+    }
+
+    public function test_a_status_query_finds_a_cancelled_order_cancelled_with_the_quantity_executed_in_all(): void
+    {
+        $gateway = $this->gateway();
+        $brokerOrderId = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_B', 28));
+        $this->assertInstanceOf(BrokerOrderId::class, $brokerOrderId);
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->deliverBrokerReports($gateway, new CapturingCommandBus);
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, new CapturingCommandBus);
+
+        $answer = $gateway->queryOrderStatus($clientOrderId);
+
+        $this->assertSame(StatusAtBroker::Cancelled, $answer->status());
+        $this->assertSame($brokerOrderId->toString(), $answer->brokerOrderId()->toString());
+        $this->assertSame(12, $answer->executedQuantity()->units());
+    }
+
+    public function test_a_status_query_finds_a_rejected_order_rejected_with_the_reason_of_its_rejection(): void
+    {
+        $gateway = $this->gateway();
+        $rejection = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D'));
+        $this->assertInstanceOf(OrderRejection::class, $rejection);
+
+        $answer = $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)));
+
+        $this->assertSame(StatusAtBroker::Rejected, $answer->status());
+        $this->assertEquals($rejection, $answer->rejection());
+        $this->assertSame(0, $answer->executedQuantity()->units());
+    }
+
+    public function test_a_status_query_finds_each_order_under_its_own_client_order_identity(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_D'));
+        $second = $gateway->submitOrder(self::submissionOf(self::SECOND_ORDER_ID, 'DEMO_C', 7));
+        $this->assertInstanceOf(BrokerOrderId::class, $second);
+
+        $answer = $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::SECOND_ORDER_ID)));
+
+        $this->assertSame(StatusAtBroker::Open, $answer->status());
+        $this->assertSame($second->toString(), $answer->brokerOrderId()->toString());
     }
 
     public function test_the_lookup_of_an_available_instrument_returns_its_availability_and_quote_currency(): void

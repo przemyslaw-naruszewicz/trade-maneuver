@@ -8,6 +8,7 @@ use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -46,4 +47,9 @@ interface BrokerGatewayInterface
      *                                    after a timeout, so the request is to be made again
      */
     public function cancelOrder(ClientOrderId $clientOrderId): void;
+
+    /**
+     * Asks the broker for the status of the order it holds under the client order identity.
+     */
+    public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker;
 }

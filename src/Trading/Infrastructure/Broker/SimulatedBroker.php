@@ -15,7 +15,9 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -139,6 +141,11 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
         } catch (QueryException $exception) {
             throw new BrokerUnavailableException('The simulated broker could not record the cancellation.', previous: $exception);
         }
+    }
+
+    public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker
+    {
+        return OrderStatusAtBroker::open(new BrokerOrderId('stub'), ExecutedQuantity::none());
     }
 
     private function orders(): Builder
