@@ -303,6 +303,27 @@ final class SubmissionResolutionTest extends TestCase
         $this->assertSame(['tm-'.$orderId], $this->statusQueries(), 'Only the submitting order was expected to be queried, once its grace period passed.');
     }
 
+    public function test_the_wait_before_the_next_query_of_an_order_doubles_after_each_failed_resolution_up_to_the_maximum(): void
+    {
+        $this->submittingOrderOf('DEMO_A');
+        $this->brokerGateway->timeOutNextStatusQueries(100);
+
+        $queriedAt = [];
+        for ($minute = 2; $minute <= 14; $minute++) {
+            $time = sprintf('11:%02d', $minute);
+            $this->travelTo(CarbonImmutable::parse('2026-11-09T'.$time.':00Z'));
+            $queries = count($this->statusQueries());
+            $this->uncertainSubmissionsResolve();
+            if (count($this->statusQueries()) > $queries) {
+                $queriedAt[] = $time;
+            }
+        }
+
+        // The waits after the failed resolutions are 60, 120, 240, and 240 seconds, the maximum.
+        $this->assertSame(['11:02', '11:03', '11:05', '11:09', '11:13'], $queriedAt);
+        $this->assertSubmittedOnce();
+    }
+
     /**
      * Adds the order of a trade signal for the instrument with the reference price, approves it, and submits it to the
      * broker, which handles the submission, but whose response is lost, or which never receives the submission, so the
