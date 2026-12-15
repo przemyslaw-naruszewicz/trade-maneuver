@@ -247,6 +247,19 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertSame([0, 'open', null], self::simulatedOrder());
     }
 
+    public function test_an_instrument_without_a_scripted_behavior_has_its_order_accepted_and_left_open(): void
+    {
+        $gateway = $this->simulatedBrokerWith([['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true]]);
+
+        $result = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID));
+        $commandBus = new CapturingCommandBus;
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertInstanceOf(BrokerOrderId::class, $result);
+        $this->assertSame([], $commandBus->commands);
+        $this->assertSame([null, 'open', 0], array_values((array) DB::table('simulated_broker_orders')->sole(['behavior', 'status', 'executed_quantity'])));
+    }
+
     public function test_the_shipped_catalogue_accepts_an_order_for_demo_c_and_never_fills_it(): void
     {
         $catalogue = config('trading.simulated_broker.instruments');
