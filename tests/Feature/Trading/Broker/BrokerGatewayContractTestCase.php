@@ -310,6 +310,17 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $this->assertSame($second->toString(), $answer->brokerOrderId()->toString());
     }
 
+    public function test_a_status_query_for_an_order_the_broker_does_not_hold_answers_that_the_broker_does_not_know_it(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_C', 7));
+
+        $answer = $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::SECOND_ORDER_ID)));
+
+        $this->assertSame(StatusAtBroker::Unknown, $answer->status());
+        $this->assertSame(0, $answer->executedQuantity()->units());
+    }
+
     public function test_the_lookup_of_an_available_instrument_returns_its_availability_and_quote_currency(): void
     {
         $listing = $this->gateway()->lookUpInstrument(new Instrument('DEMO_A', new Mic('DEMO')));
