@@ -16,6 +16,7 @@ use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderAmount;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\ValueObject\OrderSettings;
 use TradeManeuver\Trading\Domain\Order\Dto\OrderStateDto;
+use TradeManeuver\Trading\Domain\Order\Enum\CancellationReason;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
@@ -315,6 +316,39 @@ final class OrderStateTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{OrderStatus, ?string, ?string, ExecutionProgress, int, ?CancellationReason, string}>
+     */
+    public static function storedCancellationStatesTheOrderNeverProduces(): iterable
+    {
+        $order = 'The stored order "'.OrderBuilder::ID.'"';
+        $reason = CancellationReason::EndOfSignalValidity;
+        yield 'cancelling with an end time' => [OrderStatus::Cancelling, '2026-11-10T16:00:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason, $order.' is cancelling, so it must not have an end time.'];
+        yield 'cancelling without a broker order identity' => [OrderStatus::Cancelling, null, null, ExecutionProgress::None, 0, $reason, $order.' is cancelling, so it must have a broker order identity.'];
+        yield 'cancelling with complete execution progress' => [OrderStatus::Cancelling, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $reason, $order.' is cancelling, so its execution progress must be none or partial.'];
+        yield 'cancelling without a cancellation reason' => [OrderStatus::Cancelling, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, null, $order.' is cancelling, so it must have a cancellation reason.'];
+        yield 'expired without an end time' => [OrderStatus::Expired, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, $reason, $order.' is expired, so it must have an end time.'];
+        yield 'expired without a broker order identity' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', null, ExecutionProgress::Partial, 40, $reason, $order.' is expired, so it must have a broker order identity.'];
+        yield 'expired with complete execution progress' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $reason, $order.' is expired, so its execution progress must be none or partial.'];
+        yield 'expired without a cancellation reason' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, null, $order.' is expired, so it must have a cancellation reason.'];
+        yield 'lapsed without an end time' => [OrderStatus::Lapsed, null, null, ExecutionProgress::None, 0, null, $order.' is lapsed, so it must have an end time.'];
+        yield 'lapsed with a broker order identity' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, null, $order.' is lapsed, so it must not have a broker order identity.'];
+        yield 'lapsed with partial execution progress' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::Partial, 40, null, $order.' is lapsed, so its execution progress must be none.'];
+        yield 'lapsed with a cancellation reason' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::None, 0, $reason, $order.' is lapsed, so it must not have a cancellation reason.'];
+        yield 'open with a cancellation reason' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, $reason, $order.' is open, so it must not have a cancellation reason.'];
+        yield 'awaiting approval with a cancellation reason' => [OrderStatus::AwaitingApproval, null, null, ExecutionProgress::None, 0, $reason, $order.' is awaiting_approval, so it must not have a cancellation reason.'];
+        yield 'rejected with a cancellation reason' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::None, 0, $reason, $order.' is rejected, so it must not have a cancellation reason.'];
+    }
+
+    #[DataProvider('storedCancellationStatesTheOrderNeverProduces')]
+    public function test_a_stored_cancellation_state_the_order_never_produces_is_refused(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity, ?CancellationReason $cancellationReason, string $message): void
+    {
+        $this->expectException(InvalidOrderStateException::class);
+        $this->expectExceptionMessage($message);
+
+        Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedExecutionState($status, $endedAt, $brokerOrderId, $executionProgress, $executedQuantity, $cancellationReason));
+    }
+
+    /**
      * The state of the order awaiting approval from the builder, with another status and end time.
      */
     private static function storedState(OrderStatus $status, ?string $endedAt): OrderStateDto
@@ -324,9 +358,9 @@ final class OrderStateTest extends TestCase
 
     /**
      * The state of the order awaiting approval from the builder, whose quantity is 98, with another status, end
-     * time, broker order identity, and execution progress.
+     * time, broker order identity, execution progress, and cancellation reason.
      */
-    private static function storedExecutionState(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity): OrderStateDto
+    private static function storedExecutionState(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity, ?CancellationReason $cancellationReason = null): OrderStateDto
     {
         $state = OrderBuilder::awaitingApproval()->state();
 
@@ -337,7 +371,7 @@ final class OrderStateTest extends TestCase
             $brokerOrderId === null ? null : new BrokerOrderId($brokerOrderId),
             $executionProgress,
             ExecutedQuantity::of($executedQuantity),
-            null,
+            $cancellationReason,
             $state->direction,
             $state->instrument,
             $state->limitPrice,
