@@ -50,8 +50,8 @@ If you need different ports, copy `.env.example` to `.env` before starting and c
 | `postgres` | PostgreSQL, persistent `postgres_data` volume | `127.0.0.1:54320` |
 | `rabbitmq` | RabbitMQ for trade signals and signal outcomes, persistent `rabbitmq_data` volume | internal |
 | `trade-signal-consumer` | `trading:consume-trade-signals`, which consumes trade signals from RabbitMQ | internal |
-| `queue` | Separate `queue:work` worker, which also evaluates accepted trade signals, submits approved orders to the simulated broker, and publishes signal outcomes from the outbox to RabbitMQ | internal |
-| `scheduler` | Separate `schedule:work` process, which also runs the simulated broker's step | internal |
+| `queue` | Separate `queue:work` worker, which also evaluates accepted trade signals, submits approved orders to the simulated broker during a trading session, and publishes signal outcomes from the outbox to RabbitMQ | internal |
+| `scheduler` | Separate `schedule:work` process, which also runs the simulated broker's step and, every minute, submits the approved orders that waited for a trading session once it opens | internal |
 | `node` | Node.js, Vite with hot reload | `127.0.0.1:5173` |
 
 The project directory is mounted into the containers, so editing PHP does not require rebuilding the image. After changing job code run `docker compose restart queue`; after changing the schedule run `docker compose restart scheduler`; after changing the consumer run `docker compose restart trade-signal-consumer`.
@@ -168,7 +168,7 @@ The steps below use `DEMO_A`.
    ```
 
 3. Log in at http://localhost:8080/orders, where the order awaits approval, and approve it.
-4. The queue worker submits the order to the simulated broker. The scheduler runs the simulated broker's step every 5 seconds; the step fills the order and reports the fill to Trade Maneuver. The orders screen then lists the order under terminal orders as filled, with complete execution progress.
+4. During a trading session of `DEMO`, the queue worker submits the order to the simulated broker. Outside one, the orders screen lists the order as approved and waiting for a trading session, and the scheduler submits it within a minute after the next session opens; [Trading sessions](#trading-sessions) shows how to move the session. The scheduler runs the simulated broker's step every 5 seconds; the step fills the order and reports the fill to Trade Maneuver. The orders screen then lists the order under terminal orders as filled, with complete execution progress.
 5. Read the signal outcome, `OrderFilled` with the executed quantity:
 
    ```sh
@@ -181,6 +181,30 @@ To see the other endings, publish the trade signal with `--symbol=DEMO_D` or `--
 - For `DEMO_B`, the next two runs of the step fill 12 units and then 4 more, but never the whole quantity. The orders screen lists the order under non-terminal orders as open, with partial execution progress and the executed quantity. The order stays open and has no signal outcome yet.
 
 `TRADING_SIMULATED_BROKER_STEP_INTERVAL_SECONDS` sets the step's interval: 1, 2, 5, 10, 15, 20, 30, or 60 seconds. The simulated broker keeps its orders in its own PostgreSQL table, `simulated_broker_orders`, so they survive a restart.
+
+### Trading sessions
+
+Trade Maneuver submits an approved order only during a regular trading session of its instrument's exchange. The fictional exchange `DEMO` has a session from Monday to Friday, from 09:00 up to but not including 17:30 in `Europe/Warsaw`, with no closed dates. `TRADING_SESSION_CALENDAR=static` in `.env` selects the calendar that reads these hours from `src/Trading/Infrastructure/Resources/config.php`. Without that line the application stops with an error when it needs the calendar, so add it to a `.env` created before the calendar existed.
+
+These variables in `.env` override the hours of `DEMO`:
+
+| Variable | Value | Default |
+| --- | --- | --- |
+| `TRADING_SESSION_DEMO_TRADING_DAYS` | ISO-8601 day numbers separated by commas, 1 for Monday to 7 for Sunday; empty for no session at all | `1,2,3,4,5` |
+| `TRADING_SESSION_DEMO_OPENS_AT` | Opening time, `HH:MM` | `09:00` |
+| `TRADING_SESSION_DEMO_CLOSES_AT` | Closing time, `HH:MM`, later than the opening time | `17:30` |
+| `TRADING_SESSION_DEMO_TIME_ZONE` | Time zone of the two times | `Europe/Warsaw` |
+| `TRADING_SESSION_DEMO_CLOSED_DATES` | Dates without a session, `YYYY-MM-DD`, separated by commas | none |
+
+To see both an immediate submission and an order waiting for the next session in one local run:
+
+1. Set `TRADING_SESSION_DEMO_TRADING_DAYS=1,2,3,4,5,6,7`, so that today is a trading day, and set `TRADING_SESSION_DEMO_OPENS_AT` to a time about five minutes from now in `Europe/Warsaw`. After 17:25, also set `TRADING_SESSION_DEMO_CLOSES_AT` to a later time, such as `23:59`, because the opening has to come before the closing.
+2. Run `docker compose restart queue scheduler`, so the worker and the scheduler read the new values.
+3. Publish a trade signal for `DEMO_A` and approve its order as in the steps above. The orders screen lists the order as approved, with the note "Waiting for a trading session", and the order is not submitted.
+4. Within a minute after the opening time, the scheduler submits the order, and the simulated broker fills it.
+5. Approve another `DEMO_A` order while the session is open. The queue worker submits it at once.
+
+Remove the variables and restart the two services again to go back to the default hours.
 
 ## Quality checks
 

@@ -37,6 +37,12 @@ final class OrderRowPresentationTest extends TestCase
         $this->assertSame($class, $presentation->statusClass);
     }
 
+    public function test_an_order_waiting_for_a_trading_session_has_a_note_under_its_status(): void
+    {
+        $this->assertSame('Waiting for a trading session', OrderRowPresentation::waitingForTradingSession($this->order(['status' => 'approved']))->statusNote);
+        $this->assertNull(OrderRowPresentation::of($this->order(['status' => 'approved']))->statusNote);
+    }
+
     public function test_the_row_shows_the_execution_progress_the_limit_price_and_the_times_in_utc(): void
     {
         $presentation = OrderRowPresentation::of($this->order(['ended_at' => '2026-11-09 12:05:00.25+01']));

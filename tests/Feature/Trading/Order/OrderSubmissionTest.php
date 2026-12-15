@@ -5,22 +5,29 @@ declare(strict_types=1);
 namespace Tests\Feature\Trading\Order;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
+use Tests\Feature\Trading\Order\Support\ConcurrentSubmissionStartHandler;
 use Tests\Feature\Trading\Order\Support\FailingOrderAcceptedHandler;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
 use Tests\Support\Trading\DeterministicBrokerGateway;
+use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\TestCase;
+use Throwable;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
+use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
+use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderDoesNotExistException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
@@ -30,7 +37,8 @@ use TradeManeuver\Trading\Infrastructure\Messaging\LaravelDomainEventBus;
 
 /**
  * The submission of an approved order and the fills the broker reports, against PostgreSQL, with the deterministic
- * broker gateway in place of the broker. The order of the trade signal with the reference price 51.00 EUR has the
+ * broker gateway in place of the broker and the deterministic trading session calendar, which has no session listed
+ * unless a test lists one, so DEMO is open. The order of the trade signal with the reference price 51.00 EUR has the
  * limit price 52.02 EUR and the quantity 19 under the settings 1000.00 EUR and 2 %.
  */
 final class OrderSubmissionTest extends TestCase
@@ -42,6 +50,8 @@ final class OrderSubmissionTest extends TestCase
 
     private DeterministicBrokerGateway $brokerGateway;
 
+    private DeterministicTradingSessionCalendar $tradingSessionCalendar;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -50,6 +60,8 @@ final class OrderSubmissionTest extends TestCase
         $this->brokerGateway = new DeterministicBrokerGateway;
         $this->brokerGateway->fillCompletely('DEMO_A');
         $this->app->instance(BrokerGatewayInterface::class, $this->brokerGateway);
+        $this->tradingSessionCalendar = new DeterministicTradingSessionCalendar;
+        $this->app->instance(TradingSessionCalendarInterface::class, $this->tradingSessionCalendar);
         $this->createEnrolledOperator();
         $this->addTheInvestmentConfiguration();
         $this->addOrder('DEMO_A', '2026-11-10T16:00:00Z', '51.00');
@@ -68,6 +80,90 @@ final class OrderSubmissionTest extends TestCase
         $this->assertStringContainsString($orderId, $job['data']['command']);
         $this->assertSame('approved', DB::table('trading_orders')->value('status'));
         $this->assertSame([], $this->brokerGateway->submissions());
+    }
+
+    public function test_outside_a_trading_session_the_submission_sends_no_command_and_logs_the_next_opening(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->listTheSessionOfDemoFromNoonUntil1630();
+        $this->approveOrderOf('DEMO_A');
+        $log = Log::spy();
+
+        $this->submitOrder($orderId);
+
+        $this->assertSame('approved', DB::table('trading_orders')->value('status'));
+        $this->assertSame([], $this->brokerGateway->submissions());
+        $this->assertSame(0, DB::table('trading_audit_records')->where('entity_id', $orderId)->where('action', 'submission_started')->count());
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'No trading session of the exchange is open, so the order is not submitted until the next one opens.'
+            && $context === ['orderId' => $orderId, 'exchange' => 'DEMO', 'nextOpening' => '2026-11-09T12:00:00+00:00'])->once();
+    }
+
+    public function test_after_the_last_listed_session_the_log_names_no_next_opening(): void
+    {
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->tradingSessionCalendar->listSession('DEMO', CarbonImmutable::parse('2026-11-09T09:00:00Z'), CarbonImmutable::parse('2026-11-09T10:00:00Z'));
+        $this->approveOrderOf('DEMO_A');
+        $log = Log::spy();
+
+        $this->submitOrder($orderId);
+
+        $this->assertSame('approved', DB::table('trading_orders')->value('status'));
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'No trading session of the exchange is open, so the order is not submitted until the next one opens.'
+            && $context === ['orderId' => $orderId, 'exchange' => 'DEMO', 'nextOpening' => null])->once();
+    }
+
+    public function test_the_time_event_a_trading_session_opens_submits_each_approved_order_once_its_session_is_open(): void
+    {
+        $this->addOrder('DEMO_B', '2026-11-10T15:00:00Z', '7.00');
+        $this->addOrder('DEMO_C', '2026-11-10T14:00:00Z', '24.00');
+        $this->listTheSessionOfDemoFromNoonUntil1630();
+        $this->approveOrderOf('DEMO_A');
+        $this->approveOrderOf('DEMO_B');
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:59:59Z'));
+        $this->submitWaitingOrders();
+        $submittedBeforeTheOpening = $this->brokerGateway->submissions();
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T12:00:00Z'));
+        $this->submitWaitingOrders();
+        $submittedAtTheOpening = $this->submittedSymbols();
+        $this->submitWaitingOrders();
+
+        $this->assertSame([], $submittedBeforeTheOpening);
+        $this->assertSame(['DEMO_B', 'DEMO_A'], $submittedAtTheOpening, 'Each approved order was expected to be submitted, the one with the soonest end of signal validity first.');
+        $this->assertSame(['DEMO_B', 'DEMO_A'], $this->submittedSymbols(), 'No order was expected to be submitted again.');
+        $this->assertSame(['DEMO_A' => 'open', 'DEMO_B' => 'open', 'DEMO_C' => 'awaiting_approval'], DB::table('trading_orders')->orderBy('instrument_symbol')->pluck('status', 'instrument_symbol')->all());
+    }
+
+    public function test_when_another_run_starts_a_submission_at_the_same_time_the_time_event_still_submits_the_other_waiting_orders(): void
+    {
+        $this->addOrder('DEMO_B', '2026-11-10T15:00:00Z', '7.00');
+        $this->approveOrderOf('DEMO_A');
+        $this->approveOrderOf('DEMO_B');
+        ConcurrentSubmissionStartHandler::$orderId = $this->orderIdOf('DEMO_B');
+        $this->app->make(LaravelDomainEventBus::class)->listen(OrderSubmissionStarted::class, ConcurrentSubmissionStartHandler::class);
+        $log = Log::spy();
+
+        $failure = null;
+        try {
+            $this->submitWaitingOrders();
+        } catch (Throwable $thrown) {
+            $failure = $thrown;
+        } finally {
+            ConcurrentSubmissionStartHandler::$orderId = null;
+        }
+
+        $this->assertNull($failure, 'The time event was expected to leave the order to the other run and go on.');
+        $this->assertSame(['DEMO_A'], $this->submittedSymbols());
+        $this->assertSame(['DEMO_A' => 'open', 'DEMO_B' => 'approved'], DB::table('trading_orders')->orderBy('instrument_symbol')->pluck('status', 'instrument_symbol')->all());
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'Another run started the submission of the order at the same time, so this run leaves it to that one.'
+            && $context === ['orderId' => $this->orderIdOf('DEMO_B')])->once();
+    }
+
+    public function test_an_order_that_does_not_exist_is_not_submitted(): void
+    {
+        $this->expectException(OrderDoesNotExistException::class);
+
+        $this->submitOrder('019a6d6e-0000-7000-8000-000000000000');
     }
 
     public function test_an_uncertain_submission_result_leaves_the_order_submitting_and_it_is_never_submitted_again(): void
@@ -315,6 +411,39 @@ final class OrderSubmissionTest extends TestCase
     private function submitOrder(string $orderId): void
     {
         $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
+    }
+
+    /**
+     * Runs the scheduled time event "a trading session opens" as the scheduler does.
+     */
+    private function submitWaitingOrders(): void
+    {
+        foreach ($this->app->make(Schedule::class)->events() as $event) {
+            if ($event->description === 'trading:trading-session-opens') {
+                $event->run($this->app);
+
+                return;
+            }
+        }
+        $this->fail('The time event "a trading session opens" was expected in the schedule.');
+    }
+
+    /**
+     * @return list<string> the symbols of the orders submitted to the broker, in the order of their submission
+     */
+    private function submittedSymbols(): array
+    {
+        $symbols = [];
+        foreach ($this->brokerGateway->submissions() as $submission) {
+            $symbols[] = $submission->instrument->symbol();
+        }
+
+        return $symbols;
+    }
+
+    private function listTheSessionOfDemoFromNoonUntil1630(): void
+    {
+        $this->tradingSessionCalendar->listSession('DEMO', CarbonImmutable::parse('2026-11-09T12:00:00Z'), CarbonImmutable::parse('2026-11-09T16:30:00Z'));
     }
 
     private function recordSignalOutcomeOf(string $orderId): void

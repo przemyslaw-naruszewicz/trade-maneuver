@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Trading\Order;
 
 use Carbon\CarbonImmutable;
+use Dom\Comment;
 use Dom\Element;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -139,7 +140,10 @@ final class OrdersInOtherStatusesTest extends TestCase
     {
         $texts = [];
         foreach ($element->childNodes as $child) {
-            $texts[] = (string) $child->textContent;
+            // Livewire marks its conditional blocks with comments, which are not part of the visible text.
+            if (! $child instanceof Comment) {
+                $texts[] = (string) $child->textContent;
+            }
         }
 
         return $this->collapsed(implode(' ', $texts));

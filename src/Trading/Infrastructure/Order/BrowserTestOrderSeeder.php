@@ -6,6 +6,7 @@ namespace TradeManeuver\Trading\Infrastructure\Order;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Container\Container;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 use Psr\Clock\ClockInterface;
@@ -14,12 +15,14 @@ use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInve
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\RecordSignalOutcome\RecordSignalOutcomeCommand;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalIntake\TradeSignalIntakeResult;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
+use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBrokerStep;
 use TradeManeuver\Trading\Infrastructure\Operator\BrowserTestOperatorSeeder;
@@ -32,7 +35,9 @@ use TradeManeuver\Trading\Infrastructure\Order\Eloquent\OrderModel;
  * orders of two further trade signals that the browser-test operator approves and refuses, and the orders of three more
  * that the operator approves and the simulated broker fills completely, rejects, and fills partly. bin/e2e runs it on
  * the e2e database after the browser-test operator account. The signal validity of each order ends long after a test
- * run, in the order of the mockup.
+ * run, in the order of the mockup. The e2e environment has no open trading session, so the approved DEMO_A order waits
+ * for one, and the seeder submits the orders that the simulated broker fills or rejects through an open calendar of
+ * its own.
  */
 final class BrowserTestOrderSeeder extends Seeder
 {
@@ -102,11 +107,10 @@ final class BrowserTestOrderSeeder extends Seeder
         private readonly CommandBusInterface $commandBus,
         private readonly TradeSignalIntakeOrchestrator $intakeOrchestrator,
         private readonly TradeSignalEvaluationOrchestrator $evaluationOrchestrator,
-        private readonly OrderSubmissionOrchestrator $submissionOrchestrator,
         private readonly SimulatedBrokerStep $simulatedBrokerStep,
     ) {}
 
-    public function run(ClockInterface $clock): void
+    public function run(ClockInterface $clock, Container $container): void
     {
         $operatorId = OperatorModel::query()->where('email', BrowserTestOperatorSeeder::EMAIL)->value('id');
         if (! is_string($operatorId)) {
@@ -145,12 +149,38 @@ final class BrowserTestOrderSeeder extends Seeder
         $partlyFilledOrderId = $this->approvedOrderOf(self::PARTLY_FILLED_TRADE_SIGNAL, self::PARTLY_FILLED_LIMIT_PRICE, $operatorId, $seededAt);
         // Neither a queue worker nor the scheduler runs in the e2e environment, so the submissions, one run of the
         // simulated broker's step, and the recording of the signal outcomes run here.
-        foreach ([$filledOrderId, $rejectedOrderId, $partlyFilledOrderId] as $orderId) {
-            $this->submissionOrchestrator->submit($orderId);
-        }
+        $this->submitDuringAnOpenTradingSession([$filledOrderId, $rejectedOrderId, $partlyFilledOrderId], $container);
         $this->simulatedBrokerStep->advance();
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($filledOrderId));
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($rejectedOrderId));
+    }
+
+    /**
+     * Submits the orders through a trading session calendar of its own, in which every exchange is open, and leaves the
+     * application's own calendar in place for everything else.
+     *
+     * @param  list<OrderId>  $orderIds
+     */
+    private function submitDuringAnOpenTradingSession(array $orderIds, Container $container): void
+    {
+        $container->instance(TradingSessionCalendarInterface::class, new readonly class implements TradingSessionCalendarInterface
+        {
+            public function isOpen(Mic $exchange, DateTimeImmutable $at): bool
+            {
+                return true;
+            }
+
+            public function nextOpening(Mic $exchange, DateTimeImmutable $after): ?DateTimeImmutable
+            {
+                return null;
+            }
+        });
+        $submissionOrchestrator = $container->make(OrderSubmissionOrchestrator::class);
+        foreach ($orderIds as $orderId) {
+            $submissionOrchestrator->submit($orderId);
+        }
+        // A failed submission fails the whole seeding, so the calendar is restored only after a successful one.
+        $container->forgetInstance(TradingSessionCalendarInterface::class);
     }
 
     /**

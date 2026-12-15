@@ -54,6 +54,7 @@ use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderPartlyFilled
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRefusedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderRejectedAuditHandler;
 use TradeManeuver\Trading\Application\Order\DomainEventHandler\OrderSubmissionStartedAuditHandler;
+use TradeManeuver\Trading\Application\Order\Query\OrderQueryInterface;
 use TradeManeuver\Trading\Application\Port\AnalyticsApplicationRegistryInterface;
 use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
@@ -67,6 +68,7 @@ use TradeManeuver\Trading\Application\Port\PasswordHasherInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
 use TradeManeuver\Trading\Application\Port\TotpAuthenticatorInterface;
 use TradeManeuver\Trading\Application\Port\TradeSignalEvaluationQueueInterface;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Port\TransactionManagerInterface;
 use TradeManeuver\Trading\Application\TradeSignal\Command\CheckTradeSignalInstrument\CheckTradeSignalInstrumentCommand;
 use TradeManeuver\Trading\Application\TradeSignal\Command\CheckTradeSignalInstrument\CheckTradeSignalInstrumentCommandHandler;
@@ -84,6 +86,7 @@ use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignal
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalOrderEndedSignalOutcomeHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalReceivedAuditHandler;
 use TradeManeuver\Trading\Application\TradeSignal\DomainEventHandler\TradeSignalRejectedSignalOutcomeHandler;
+use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
 use TradeManeuver\Trading\Application\Workflow\TradeSignalEvaluation\TradeSignalEvaluationStoreInterface;
 use TradeManeuver\Trading\Domain\DomainEventRecorderInterface;
 use TradeManeuver\Trading\Domain\InvestmentConfiguration\Event\InvestmentConfigurationCreated;
@@ -124,9 +127,11 @@ use TradeManeuver\Trading\Infrastructure\Operator\Eloquent\OperatorModel;
 use TradeManeuver\Trading\Infrastructure\Operator\Google2FaTotpAuthenticator;
 use TradeManeuver\Trading\Infrastructure\Operator\LaravelPasswordHasher;
 use TradeManeuver\Trading\Infrastructure\Operator\OperatorRepository;
+use TradeManeuver\Trading\Infrastructure\Order\OrderQuery;
 use TradeManeuver\Trading\Infrastructure\Order\OrderRepository;
 use TradeManeuver\Trading\Infrastructure\Persistence\LaravelTransactionManager;
 use TradeManeuver\Trading\Infrastructure\TradeSignal\TradeSignalRepository;
+use TradeManeuver\Trading\Infrastructure\TradingSession\StaticTradingSessionCalendar;
 use TradeManeuver\Trading\Infrastructure\Workflow\TradeSignalEvaluationStore;
 use TradeManeuver\Trading\Ui\ConsoleCommands\CreateInvestmentConfigurationCommand as CreateInvestmentConfigurationConsoleCommand;
 use TradeManeuver\Trading\Ui\ConsoleCommands\CreateOperatorCommand as CreateOperatorConsoleCommand;
@@ -196,6 +201,7 @@ final class TradingServiceProvider extends ServiceProvider
         $this->app->bind(InvestmentConfigurationRepositoryInterface::class, InvestmentConfigurationRepository::class);
         $this->app->bind(TradeSignalRepositoryInterface::class, TradeSignalRepository::class);
         $this->app->bind(OrderRepositoryInterface::class, OrderRepository::class);
+        $this->app->bind(OrderQueryInterface::class, OrderQuery::class);
         $this->app->bind(OperatorRepositoryInterface::class, OperatorRepository::class);
         $this->app->bind(PasswordHasherInterface::class, LaravelPasswordHasher::class);
         $this->app->bind(TotpAuthenticatorInterface::class, Google2FaTotpAuthenticator::class);
@@ -273,6 +279,7 @@ final class TradingServiceProvider extends ServiceProvider
             $app->make(ClockInterface::class),
             $app->make(LoggerInterface::class),
         ));
+        $this->app->bind(TradingSessionCalendarInterface::class, $this->selectedTradingSessionCalendar(...));
         $this->app->bind(AMQPConnectionConfig::class, function ($app): AMQPConnectionConfig {
             $config = $app->make('config');
             $connection = new AMQPConnectionConfig;
@@ -290,6 +297,7 @@ final class TradingServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->callAfterResolving(Schedule::class, $this->scheduleSimulatedBrokerStep(...));
+        $this->callAfterResolving(Schedule::class, $this->scheduleTradingSessionOpening(...));
         $this->loadMigrationsFrom(dirname(__DIR__).'/Resources/Migrations');
         $this->loadRoutesFrom(dirname(__DIR__, 2).'/Ui/Http/routes.php');
         Blade::anonymousComponentPath(resource_path('views/trading/components'), 'trading');
@@ -320,6 +328,24 @@ final class TradingServiceProvider extends ServiceProvider
     }
 
     /**
+     * The trading session calendar adapter that the configuration selects. Nothing else is chosen in its place, so a
+     * missing or unknown selection fails instead of using a calendar the deployment did not ask for.
+     */
+    private function selectedTradingSessionCalendar(): TradingSessionCalendarInterface
+    {
+        $config = $this->app->make('config');
+        $selection = $config->get('trading.trading_session_calendar.adapter');
+
+        return match ($selection) {
+            'static' => new StaticTradingSessionCalendar((array) $config->get('trading.trading_session_calendar.exchanges', [])),
+            default => throw new InvalidArgumentException(sprintf(
+                'TRADING_SESSION_CALENDAR must select the trading session calendar adapter "static", and it %s.',
+                $selection === null || $selection === '' ? 'is not set' : sprintf('is "%s"', is_string($selection) ? $selection : get_debug_type($selection)),
+            )),
+        };
+    }
+
+    /**
      * The simulated broker writes on a connection of its own, a copy of the default one, so that its writes commit
      * independently of Trading's transactions, as a remote system's would.
      */
@@ -330,6 +356,18 @@ final class TradingServiceProvider extends ServiceProvider
             'database.connections.'.SimulatedBroker::CONNECTION,
             $config->get('database.connections.'.$config->get('database.default')),
         );
+    }
+
+    /**
+     * The scheduler raises the time event "a trading session opens" every minute. A run still going when the next one
+     * is due makes the next one skip.
+     */
+    private function scheduleTradingSessionOpening(Schedule $schedule): void
+    {
+        $schedule->call(fn () => $this->app->make(OrderSubmissionOrchestrator::class)->submitWaitingOrders())
+            ->name('trading:trading-session-opens')
+            ->everyMinute()
+            ->withoutOverlapping();
     }
 
     /**

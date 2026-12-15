@@ -14,6 +14,15 @@ foreach (explode(',', (string) env('TRADING_ANALYTICS_APPLICATIONS', '')) as $en
     $analyticsApplications[] = ['id' => trim($identifier), 'rabbitmq_user' => trim($rabbitMqUser)];
 }
 
+/**
+ * The comma-separated entries of an environment variable, without blanks; an empty value has no entries.
+ *
+ * @return list<string>
+ */
+$listOf = static function (string $name, string $default): array {
+    return preg_split('/\s*,\s*/', trim((string) env($name, $default)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+};
+
 return [
     'analytics_applications' => $analyticsApplications,
     // Failed login attempts allowed per minute for the operator account, counted separately for each login step.
@@ -41,6 +50,23 @@ return [
             ['symbol' => 'DEMO_D', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'reject'],
             ['symbol' => 'DEMO_G', 'exchange' => 'DEMO', 'quote_currency' => 'USD', 'available' => true],
             ['symbol' => 'DEMO_H', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => false],
+        ],
+    ],
+    'trading_session_calendar' => [
+        // The calendar adapter, which must be selected explicitly: `static`, the static configuration below.
+        'adapter' => env('TRADING_SESSION_CALENDAR'),
+        // The regular trading sessions of each exchange by MIC: the trading days as ISO-8601 day numbers (1 is Monday,
+        // 7 is Sunday), the opening time inclusive and the closing time exclusive as HH:MM in the exchange's time zone,
+        // and the closed dates as YYYY-MM-DD. The environment can override each value; an empty list of trading days
+        // means that no session opens.
+        'exchanges' => [
+            'DEMO' => [
+                'trading_days' => $listOf('TRADING_SESSION_DEMO_TRADING_DAYS', '1,2,3,4,5'),
+                'opens_at' => (string) env('TRADING_SESSION_DEMO_OPENS_AT', '09:00'),
+                'closes_at' => (string) env('TRADING_SESSION_DEMO_CLOSES_AT', '17:30'),
+                'time_zone' => (string) env('TRADING_SESSION_DEMO_TIME_ZONE', 'Europe/Warsaw'),
+                'closed_dates' => $listOf('TRADING_SESSION_DEMO_CLOSED_DATES', ''),
+            ],
         ],
     ],
 ];

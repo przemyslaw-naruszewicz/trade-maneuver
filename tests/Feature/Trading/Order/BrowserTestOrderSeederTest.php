@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Tests\Feature\Trading\Order;
 
 use Carbon\CarbonImmutable;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
+use Throwable;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
+use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 use TradeManeuver\Trading\Infrastructure\Broker\SimulatedBroker;
 use TradeManeuver\Trading\Infrastructure\Operator\BrowserTestOperatorSeeder;
+use TradeManeuver\Trading\Infrastructure\Operator\Eloquent\OperatorModel;
 use TradeManeuver\Trading\Infrastructure\Order\BrowserTestOrderSeeder;
 use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 
@@ -160,5 +165,38 @@ final class BrowserTestOrderSeederTest extends TestCase
         $simulatedOrders = DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders');
         $this->assertSame(['rejected', 0], array_values((array) (clone $simulatedOrders)->where('client_order_id', 'tm-'.$rejected->id)->first(['status', 'executed_quantity'])));
         $this->assertSame(['open', 12, '7.12'], array_values((array) (clone $simulatedOrders)->where('client_order_id', 'tm-'.$partlyFilled->id)->first(['status', 'executed_quantity', 'fill_price'])));
+    }
+
+    public function test_without_an_open_trading_session_the_approved_demo_a_order_waits_and_the_submitted_orders_keep_their_statuses(): void
+    {
+        // As in the e2e environment, DEMO has no trading days, so no trading session is open.
+        config(['trading.trading_session_calendar.exchanges.DEMO.trading_days' => []]);
+
+        $failure = null;
+        try {
+            $this->seed(BrowserTestOrderSeeder::class);
+        } catch (Throwable $exception) {
+            $failure = $exception;
+        }
+
+        $this->assertNull($failure, sprintf('The seeder was expected to submit the orders it seeds through an open calendar of its own, and it failed: %s', $failure?->getMessage()));
+        $approved = OrderOverviewReadModel::otherNonTerminal()->where('status', 'approved')->sole();
+        $this->assertSame(['DEMO_A', '11.05', 'none'], [$approved->instrument_symbol, $approved->limit_price, $approved->execution_progress]);
+        $this->assertFalse($this->app->make(TradingSessionCalendarInterface::class)->isOpen(new Mic('DEMO'), CarbonImmutable::now()), 'The seeder was expected to leave the configured calendar in place.');
+        $this->assertSame(
+            ['approved' => 'DEMO_A', 'filled' => 'DEMO_A', 'open' => 'DEMO_B', 'rejected' => 'DEMO_D'],
+            OrderOverviewReadModel::query()->whereNotIn('status', ['awaiting_approval', 'refused_by_operator'])->orderBy('status')->pluck('instrument_symbol', 'status')->all(),
+        );
+        $this->assertSame(12, OrderOverviewReadModel::otherNonTerminal()->where('status', 'open')->sole()->executed_quantity);
+
+        $operator = OperatorModel::query()->where('email', BrowserTestOperatorSeeder::EMAIL)->firstOrFail();
+        // The committed test build, so that the page renders without a local frontend build or a Vite dev server.
+        $this->app->usePublicPath(base_path('tests/Fixtures/vite-build'));
+        $screen = HTMLDocument::createFromString((string) $this->actingAs($operator)->get(route('panel.orders'))->assertOk()->getContent(), LIBXML_NOERROR);
+        $statuses = [];
+        foreach ($screen->querySelectorAll('#non-terminal-orders + * tbody td:nth-child(2)') as $cell) {
+            $statuses[] = [$cell->querySelector('.status')?->textContent, $cell->querySelector('.note')?->textContent];
+        }
+        $this->assertSame([['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
     }
 }

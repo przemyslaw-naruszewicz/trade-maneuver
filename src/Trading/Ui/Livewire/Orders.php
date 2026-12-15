@@ -16,9 +16,12 @@ use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderComma
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
+use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
+use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Exception\ApprovalLeavesZeroQuantityException;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Exception\SignalValidityEndedException;
+use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Mic;
 use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 
 /**
@@ -124,17 +127,20 @@ final class Orders extends Component
         $this->close($orderId);
     }
 
-    public function render(ClockInterface $clock): View
+    public function render(ClockInterface $clock, TradingSessionCalendarInterface $tradingSessionCalendar): View
     {
+        $now = $clock->now();
         // The time of this render is the time of the last successful update that the browser shows.
-        $updatedAt = $clock->now()->setTimezone(new DateTimeZone('UTC'))->format('H:i:s');
+        $updatedAt = $now->setTimezone(new DateTimeZone('UTC'))->format('H:i:s');
         $awaitingApproval = [];
         foreach (OrderOverviewReadModel::awaitingApproval()->get() as $order) {
             $awaitingApproval[] = OrderAwaitingApprovalPresentation::of($order);
         }
         $otherNonTerminal = [];
         foreach (OrderOverviewReadModel::otherNonTerminal()->get() as $order) {
-            $otherNonTerminal[] = OrderRowPresentation::of($order);
+            $waitingForTradingSession = $order->status === OrderStatus::Approved->value
+                && ! $tradingSessionCalendar->isOpen(new Mic($order->instrument_mic), $now);
+            $otherNonTerminal[] = $waitingForTradingSession ? OrderRowPresentation::waitingForTradingSession($order) : OrderRowPresentation::of($order);
         }
         $terminalPage = OrderOverviewReadModel::terminal()->paginate(self::TERMINAL_ORDERS_PER_PAGE, pageName: self::TERMINAL_ORDERS_PAGE);
         $terminal = [];

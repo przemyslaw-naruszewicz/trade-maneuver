@@ -126,7 +126,7 @@
                         @foreach ($otherNonTerminal as $order)
                             <tr wire:key="{{ $order->id }}" data-change-key="{{ $order->id }}" data-change-version="{{ $order->version }}">
                                 <td class="font-medium">{{ $order->instrumentSymbol }}<span class="note block font-normal">{{ $order->instrumentMic }}</span></td>
-                                <td><span class="status {{ $order->statusClass }}">{{ $order->status }}</span></td>
+                                <td><span class="status {{ $order->statusClass }}">{{ $order->status }}</span>@if ($order->statusNote !== null)<span class="note mt-1 block">{{ $order->statusNote }}</span>@endif</td>
                                 <td>{{ $order->executionProgress }}<span class="meter" aria-hidden="true">@if ($order->meterFillWidth !== null)<span class="meter-fill" style="width: {{ $order->meterFillWidth }}"></span>@endif</span></td>
                                 <td>{{ $order->limitPrice }}</td>
                                 <td>{{ $order->validUntil }}</td>
