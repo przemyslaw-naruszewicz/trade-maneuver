@@ -12,7 +12,10 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
  */
 interface SubmissionResolutionStoreInterface
 {
-    public function backoffOf(OrderId $orderId): SubmissionResolutionBackoff;
+    /**
+     * The backoff of the order, or null when no resolution of it has failed.
+     */
+    public function backoffOf(OrderId $orderId): ?SubmissionResolutionBackoff;
 
     public function save(SubmissionResolutionBackoff $backoff): void;
 }

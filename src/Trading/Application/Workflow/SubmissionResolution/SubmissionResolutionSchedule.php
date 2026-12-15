@@ -48,11 +48,10 @@ final readonly class SubmissionResolutionSchedule
     public function nextQueryAfter(int $failedResolutions, DateTimeImmutable $failedAt): DateTimeImmutable
     {
         $backoffSeconds = $this->intervalSeconds;
-        for ($failure = 1; $failure < $failedResolutions && $backoffSeconds < $this->maxBackoffSeconds; $failure++) {
-            $backoffSeconds *= 2;
+        for ($failure = 1; $failure < $failedResolutions; $failure++) {
+            $backoffSeconds = min(2 * $backoffSeconds, $this->maxBackoffSeconds);
         }
-        $backoffMicroseconds = 1_000_000 * min($backoffSeconds, $this->maxBackoffSeconds) - 500_000 * $this->intervalSeconds;
 
-        return $failedAt->modify(sprintf('+%d microseconds', $backoffMicroseconds));
+        return $failedAt->modify(sprintf('+%d seconds', $backoffSeconds - intdiv($this->intervalSeconds, 2)));
     }
 }

@@ -42,13 +42,13 @@ final readonly class SubmissionResolutionOrchestrator
         $now = $this->clock->now();
         foreach ($this->orders->submittingSince($this->schedule->submissionsStartedBy($now)) as $order) {
             $backoff = $this->store->backoffOf($order->id);
-            if ($backoff->allowsQueryAt($now)) {
+            if ($backoff === null || $backoff->allowsQueryAt($now)) {
                 $this->resolve($order, $backoff, $now);
             }
         }
     }
 
-    private function resolve(OrderDto $order, SubmissionResolutionBackoff $backoff, DateTimeImmutable $now): void
+    private function resolve(OrderDto $order, ?SubmissionResolutionBackoff $backoff, DateTimeImmutable $now): void
     {
         $clientOrderId = ClientOrderId::of($order->id);
         try {
@@ -86,16 +86,16 @@ final readonly class SubmissionResolutionOrchestrator
         }
     }
 
-    private function recordFailedResolution(string $message, OrderDto $order, SubmissionResolutionBackoff $backoff, DateTimeImmutable $now, ?Throwable $exception = null): void
+    private function recordFailedResolution(string $message, OrderDto $order, ?SubmissionResolutionBackoff $backoff, DateTimeImmutable $now, ?Throwable $exception = null): void
     {
-        $next = $backoff->afterFailureAt($now, $this->schedule);
+        $next = SubmissionResolutionBackoff::afterFailure($order->id, $backoff, $now, $this->schedule);
         $this->store->save($next);
         $context = [
             'signalId' => $order->tradeSignalId->toString(),
             'orderId' => $order->id->toString(),
             'clientOrderId' => ClientOrderId::of($order->id)->toString(),
             'failedResolutions' => $next->failedResolutions,
-            'nextQueryAt' => $next->nextQueryAt?->format(DATE_ATOM),
+            'nextQueryAt' => $next->nextQueryAt->format(DATE_ATOM),
         ];
         if ($exception !== null) {
             $context['exception'] = $exception;

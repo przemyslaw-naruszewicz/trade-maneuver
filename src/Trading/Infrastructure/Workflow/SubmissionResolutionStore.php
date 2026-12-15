@@ -20,12 +20,12 @@ final readonly class SubmissionResolutionStore implements SubmissionResolutionSt
 
     public function __construct(private ConnectionInterface $connection) {}
 
-    public function backoffOf(OrderId $orderId): SubmissionResolutionBackoff
+    public function backoffOf(OrderId $orderId): ?SubmissionResolutionBackoff
     {
         /** @var object{failed_resolutions: int, next_query_at: string}|null $row */
         $row = $this->connection->table(self::TABLE)->where('order_id', $orderId->toString())->first(['failed_resolutions', 'next_query_at']);
         if ($row === null) {
-            return SubmissionResolutionBackoff::none($orderId);
+            return null;
         }
 
         return SubmissionResolutionBackoff::of($orderId, $row->failed_resolutions, new DateTimeImmutable($row->next_query_at));
@@ -36,7 +36,7 @@ final readonly class SubmissionResolutionStore implements SubmissionResolutionSt
         $this->connection->table(self::TABLE)->upsert([
             'order_id' => $backoff->orderId->toString(),
             'failed_resolutions' => $backoff->failedResolutions,
-            'next_query_at' => $backoff->nextQueryAt?->format('Y-m-d H:i:s.uP'),
+            'next_query_at' => $backoff->nextQueryAt->format('Y-m-d H:i:s.uP'),
         ], ['order_id'], ['failed_resolutions', 'next_query_at']);
     }
 }

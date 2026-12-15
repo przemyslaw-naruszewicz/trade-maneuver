@@ -9,41 +9,34 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 
 /**
  * How many resolutions of an uncertain submission failed so far, because the broker did not know the order or did not
- * answer, and when the order's status may be queried next.
+ * answer, and when the order's status may be queried next. An order whose resolution has not failed has none.
  */
 final readonly class SubmissionResolutionBackoff
 {
     private function __construct(
         public OrderId $orderId,
         public int $failedResolutions,
-        public ?DateTimeImmutable $nextQueryAt,
+        public DateTimeImmutable $nextQueryAt,
     ) {}
-
-    /**
-     * An order whose resolution has not failed yet, so its status may be queried at once.
-     */
-    public static function none(OrderId $orderId): self
-    {
-        return new self($orderId, 0, null);
-    }
 
     public static function of(OrderId $orderId, int $failedResolutions, DateTimeImmutable $nextQueryAt): self
     {
         return new self($orderId, $failedResolutions, $nextQueryAt);
     }
 
-    public function allowsQueryAt(DateTimeImmutable $at): bool
+    /**
+     * The backoff after one more resolution of the order failed at the time, counting from the previous backoff, or
+     * from none after the first failure.
+     */
+    public static function afterFailure(OrderId $orderId, ?self $previous, DateTimeImmutable $failedAt, SubmissionResolutionSchedule $schedule): self
     {
-        return $this->nextQueryAt === null || $at >= $this->nextQueryAt;
+        $failedResolutions = ($previous->failedResolutions ?? 0) + 1;
+
+        return new self($orderId, $failedResolutions, $schedule->nextQueryAfter($failedResolutions, $failedAt));
     }
 
-    /**
-     * The backoff after one more resolution failed at the time.
-     */
-    public function afterFailureAt(DateTimeImmutable $failedAt, SubmissionResolutionSchedule $schedule): self
+    public function allowsQueryAt(DateTimeImmutable $at): bool
     {
-        $failedResolutions = $this->failedResolutions + 1;
-
-        return new self($this->orderId, $failedResolutions, $schedule->nextQueryAfter($failedResolutions, $failedAt));
+        return $at >= $this->nextQueryAt;
     }
 }
