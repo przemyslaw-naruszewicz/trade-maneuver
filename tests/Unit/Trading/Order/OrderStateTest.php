@@ -22,6 +22,7 @@ use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
+use TradeManeuver\Trading\Domain\Order\Event\OrderExpired;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
@@ -313,6 +314,44 @@ final class OrderStateTest extends TestCase
         $this->expectExceptionMessage($message);
 
         Order::fromStoredState(new OrderId(OrderBuilder::ID), self::storedExecutionState($status, $endedAt, $brokerOrderId, $executionProgress, $executedQuantity));
+    }
+
+    /**
+     * @return iterable<string, array{OrderStatus, ?string, ?string, ExecutionProgress, int, ?CancellationReason}>
+     */
+    public static function storedCancellationStatesTheOrderProduces(): iterable
+    {
+        $reason = CancellationReason::EndOfSignalValidity;
+        yield 'cancelling with no execution' => [OrderStatus::Cancelling, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason];
+        yield 'cancelling with partial execution progress' => [OrderStatus::Cancelling, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, $reason];
+        yield 'expired with no execution' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason];
+        yield 'expired with partial execution progress' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, $reason];
+        yield 'filled while cancelling' => [OrderStatus::Filled, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, $reason];
+        yield 'lapsed' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::None, 0, null];
+    }
+
+    #[DataProvider('storedCancellationStatesTheOrderProduces')]
+    public function test_a_stored_cancellation_state_the_order_produces_rebuilds(OrderStatus $status, ?string $endedAt, ?string $brokerOrderId, ExecutionProgress $executionProgress, int $executedQuantity, ?CancellationReason $cancellationReason): void
+    {
+        $state = self::storedExecutionState($status, $endedAt, $brokerOrderId, $executionProgress, $executedQuantity, $cancellationReason);
+
+        $rebuilt = Order::fromStoredState(new OrderId(OrderBuilder::ID), $state);
+
+        $this->assertEquals($state, $rebuilt->state());
+    }
+
+    public function test_a_cancelling_order_rebuilt_from_stored_state_records_only_the_events_of_its_later_operations(): void
+    {
+        $cancelling = OrderBuilder::cancelling(40);
+        $rebuilt = Order::fromStoredState($cancelling->id(), $cancelling->state());
+        $recorder = new TestDomainEventRecorder;
+
+        $rebuilt->confirmCancellation(ExecutedQuantity::of(40), new DateTimeImmutable('2026-11-10T16:00:05Z'), $recorder);
+
+        $this->assertEquals(OrderStatus::Expired, $rebuilt->state()->status);
+        $events = $recorder->events();
+        $this->assertCount(1, $events);
+        $this->assertInstanceOf(OrderExpired::class, $events[0]);
     }
 
     /**

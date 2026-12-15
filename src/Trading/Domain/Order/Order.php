@@ -127,20 +127,23 @@ final class Order
 
     /**
      * Rebuilds a stored order without recording domain events. Only a terminal status has an end time, only an order
-     * the broker accepted has a broker order identity, only an open order has partial execution progress, and only a
-     * filled order has complete execution progress. The execution progress matches the executed quantity.
+     * the broker accepted and did not reject has a broker order identity, only an open, cancelling, or expired order
+     * has partial execution progress, and only a filled order has complete execution progress. The execution progress
+     * matches the executed quantity. Only an order that has been cancelling has a cancellation reason: a cancelling or
+     * expired order always has one, and an order filled while cancelling keeps it.
      *
      * @throws InvalidOrderStateException when the stored state is one the order's behavior never produces
      */
     public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
         // A status without an arm in this match fails PHPStan, so a new status states what it has.
-        [$hasEndTime, $hasBrokerOrderId, $executionProgresses] = match ($state->status) {
-            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, [ExecutionProgress::None]],
-            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial]],
-            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete]],
-            OrderStatus::RefusedByOperator, OrderStatus::Rejected => [true, false, [ExecutionProgress::None]],
-            OrderStatus::Cancelling, OrderStatus::Expired, OrderStatus::Lapsed => [$state->endedAt !== null, $state->brokerOrderId !== null, ExecutionProgress::cases()],
+        [$hasEndTime, $hasBrokerOrderId, $executionProgresses, $cancellationReasonRule] = match ($state->status) {
+            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, [ExecutionProgress::None], false],
+            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], false],
+            OrderStatus::Cancelling => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], true],
+            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete], null],
+            OrderStatus::Expired => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial], true],
+            OrderStatus::RefusedByOperator, OrderStatus::Rejected, OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it must %shave an end time.',
@@ -156,6 +159,12 @@ final class Order
             'is %s, so its execution progress must be %s.',
             $state->status->value,
             implode(' or ', array_column($executionProgresses, 'value')),
+        ));
+        // A filled order may have a cancellation reason or not, so its rule is null.
+        self::ensureStored($cancellationReasonRule === null || $cancellationReasonRule === ($state->cancellationReason !== null), $id, sprintf(
+            'is %s, so it must %shave a cancellation reason.',
+            $state->status->value,
+            $cancellationReasonRule === true ? '' : 'not ',
         ));
         $executedUnits = $state->executedQuantity->units();
         self::ensureStored($executedUnits <= $state->quantity->units(), $id, sprintf(
