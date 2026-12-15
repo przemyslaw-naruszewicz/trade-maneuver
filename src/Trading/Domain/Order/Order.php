@@ -132,20 +132,25 @@ final class Order
      * the broker accepted and did not reject has a broker order identity, only an open, cancelling, or expired order
      * has partial execution progress, and only a filled order has complete execution progress. The execution progress
      * matches the executed quantity. Only an order that has been cancelling has a cancellation reason: a cancelling or
-     * expired order always has one, and an order filled while cancelling keeps it.
+     * expired order always has one, and an order filled while cancelling keeps it. Only an order whose submission
+     * started has a submission start time: every order the broker answered for has one, and a lapsed order has one if
+     * it lapsed while submitting.
      *
      * @throws InvalidOrderStateException when the stored state is one the order's behavior never produces
      */
     public static function fromStoredState(OrderId $id, OrderStateDto $state): self
     {
         // A status without an arm in this match fails PHPStan, so a new status states what it has.
-        [$hasEndTime, $hasBrokerOrderId, $executionProgresses, $cancellationReasonRule] = match ($state->status) {
-            OrderStatus::AwaitingApproval, OrderStatus::Approved, OrderStatus::Submitting => [false, false, [ExecutionProgress::None], false],
-            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], false],
-            OrderStatus::Cancelling => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], true],
-            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete], null],
-            OrderStatus::Expired => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial], true],
-            OrderStatus::RefusedByOperator, OrderStatus::Rejected, OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false],
+        [$hasEndTime, $hasBrokerOrderId, $executionProgresses, $cancellationReasonRule, $submissionStartRule] = match ($state->status) {
+            OrderStatus::AwaitingApproval, OrderStatus::Approved => [false, false, [ExecutionProgress::None], false, false],
+            OrderStatus::Submitting => [false, false, [ExecutionProgress::None], false, true],
+            OrderStatus::Open => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], false, true],
+            OrderStatus::Cancelling => [false, true, [ExecutionProgress::None, ExecutionProgress::Partial], true, true],
+            OrderStatus::Filled => [true, true, [ExecutionProgress::Complete], null, true],
+            OrderStatus::Expired => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial], true, true],
+            OrderStatus::RefusedByOperator => [true, false, [ExecutionProgress::None], false, false],
+            OrderStatus::Rejected => [true, false, [ExecutionProgress::None], false, true],
+            OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false, null],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it %s have an end time.',
@@ -167,6 +172,12 @@ final class Order
             'is %s, so it %s have a cancellation reason.',
             $state->status->value,
             self::mustOrMustNot($cancellationReasonRule === true),
+        ));
+        // A lapsed order may have lapsed before or during its submission, so its rule is null.
+        self::ensureStored($submissionStartRule === null || $submissionStartRule === ($state->submissionStartedAt !== null), $id, sprintf(
+            'is %s, so it %s have a submission start time.',
+            $state->status->value,
+            self::mustOrMustNot($submissionStartRule === true),
         ));
         $executedUnits = $state->executedQuantity->units();
         self::ensureStored($executedUnits <= $state->quantity->units(), $id, sprintf(
@@ -324,6 +335,7 @@ final class Order
             ));
         }
         $this->status = OrderStatus::Submitting;
+        $this->submissionStartedAt = $startedAt;
         $clientOrderId = ClientOrderId::of($this->id);
         $recorder->record(new OrderSubmissionStarted($this->id, $this->tradeSignalId, $clientOrderId, $startedAt));
 

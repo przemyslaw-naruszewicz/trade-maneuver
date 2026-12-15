@@ -72,6 +72,7 @@ final class OrderRepository implements OrderRepositoryInterface
         $model->currency = $state->settings->currency->code();
         $model->brokerage_account = $state->settings->brokerageAccount->identifier();
         $model->created_at = $state->createdAt->format(self::TIME_FORMAT);
+        $model->submission_started_at = $state->submissionStartedAt?->format(self::TIME_FORMAT);
         $model->ended_at = $state->endedAt?->format(self::TIME_FORMAT);
         $model->version = $state->version;
 
@@ -114,7 +115,7 @@ final class OrderRepository implements OrderRepositoryInterface
                     new BrokerageAccount($model->brokerage_account),
                 ),
                 new DateTimeImmutable($model->created_at),
-                null,
+                $model->submission_started_at === null ? null : new DateTimeImmutable($model->submission_started_at),
                 $model->ended_at === null ? null : new DateTimeImmutable($model->ended_at),
                 $model->version,
             ),
@@ -138,6 +139,7 @@ final class OrderRepository implements OrderRepositoryInterface
             'cancellation_reason' => $state->cancellationReason?->value,
             'limit_price' => $state->limitPrice->amount(),
             'quantity' => $state->quantity->units(),
+            'submission_started_at' => $state->submissionStartedAt?->format(self::TIME_FORMAT),
             'ended_at' => $state->endedAt?->format(self::TIME_FORMAT),
             'version' => $state->version + 1,
         ]);
