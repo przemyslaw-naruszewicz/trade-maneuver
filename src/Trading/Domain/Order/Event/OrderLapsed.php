@@ -12,7 +12,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
 
 /**
  * The signal validity of an order's trade signal ended before the order was submitted, so the order lapsed from the
- * status it had, awaiting approval or approved.
+ * status it had, awaiting approval or approved. An order whose submission was uncertain lapses from submitting once the
+ * broker answers that it does not know the order; only such an order has its client order identity here.
  */
 final readonly class OrderLapsed
 {

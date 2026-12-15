@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TradeManeuver\Trading\Domain\Order\ValueObject;
 
 use TradeManeuver\Trading\Domain\Order\Enum\StatusAtBroker;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 
 /**
  * The broker's answer to a status query for an order by its client order identity. An order the broker accepted has
@@ -14,10 +15,10 @@ use TradeManeuver\Trading\Domain\Order\Enum\StatusAtBroker;
 final readonly class OrderStatusAtBroker
 {
     private function __construct(
-        public StatusAtBroker $status,
-        public ?BrokerOrderId $brokerOrderId,
-        public ExecutedQuantity $executedQuantity,
-        public ?OrderRejection $rejection,
+        private StatusAtBroker $status,
+        private ?BrokerOrderId $brokerOrderId,
+        private ExecutedQuantity $executedQuantity,
+        private ?OrderRejection $rejection,
     ) {}
 
     public static function open(BrokerOrderId $brokerOrderId, ExecutedQuantity $executedQuantity): self
@@ -43,5 +44,40 @@ final readonly class OrderStatusAtBroker
     public static function unknown(): self
     {
         return new self(StatusAtBroker::Unknown, null, ExecutedQuantity::none(), null);
+    }
+
+    public function status(): StatusAtBroker
+    {
+        return $this->status;
+    }
+
+    /**
+     * @throws InvalidOrderValueException when the broker did not accept the order, so it gave it no identity
+     */
+    public function brokerOrderId(): BrokerOrderId
+    {
+        return $this->brokerOrderId ?? throw new InvalidOrderValueException(sprintf(
+            'The broker gives an order that is %s at the broker no broker order identity.',
+            $this->status->value,
+        ));
+    }
+
+    /**
+     * The quantity the broker executed for the order in all; zero for an order it rejected or does not know.
+     */
+    public function executedQuantity(): ExecutedQuantity
+    {
+        return $this->executedQuantity;
+    }
+
+    /**
+     * @throws InvalidOrderValueException when the broker did not reject the order
+     */
+    public function rejection(): OrderRejection
+    {
+        return $this->rejection ?? throw new InvalidOrderValueException(sprintf(
+            'An order that is %s at the broker has no order rejection.',
+            $this->status->value,
+        ));
     }
 }

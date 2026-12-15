@@ -13,9 +13,11 @@ use TradeManeuver\Trading\Domain\Order\Enum\CancellationReason;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderDirection;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
+use TradeManeuver\Trading\Domain\Order\Enum\StatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCancellationStarted;
+use TradeManeuver\Trading\Domain\Order\Event\OrderCancelled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderExpired;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
@@ -133,7 +135,8 @@ final class Order
      * the broker accepted and did not reject has a broker order identity, only an open, cancelling, or expired order
      * has partial execution progress, and only a filled order has complete execution progress. The execution progress
      * matches the executed quantity. Only an order that has been cancelling has a cancellation reason: a cancelling or
-     * expired order always has one, and an order filled while cancelling keeps it. Only an order whose submission
+     * expired order always has one, an order filled while cancelling keeps it, and an order the broker cancelled on its
+     * own has none. Only an order whose submission
      * started has a submission start time: every order the broker answered for has one, and a lapsed order has one if
      * it lapsed while submitting.
      *
@@ -152,7 +155,7 @@ final class Order
             OrderStatus::RefusedByOperator => [true, false, [ExecutionProgress::None], false, false],
             OrderStatus::Rejected => [true, false, [ExecutionProgress::None], false, true],
             OrderStatus::Lapsed => [true, false, [ExecutionProgress::None], false, null],
-            OrderStatus::Cancelled => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial, ExecutionProgress::Complete], null, null],
+            OrderStatus::Cancelled => [true, true, [ExecutionProgress::None, ExecutionProgress::Partial], false, true],
         };
         self::ensureStored($hasEndTime === ($state->endedAt !== null), $id, sprintf(
             'is %s, so it %s have an end time.',
@@ -461,9 +464,7 @@ final class Order
         }
         $previousStatus = $this->status;
         if (in_array($previousStatus, [OrderStatus::AwaitingApproval, OrderStatus::Approved], true)) {
-            $this->status = OrderStatus::Lapsed;
-            $this->endedAt = $at;
-            $recorder->record(new OrderLapsed($this->id, $this->tradeSignalId, $previousStatus, $at, null));
+            $this->lapse(null, $at, $recorder);
 
             return true;
         }
@@ -544,11 +545,31 @@ final class Order
     }
 
     /**
-     * Records the broker's answer to a status query for a submitting order.
+     * Records the broker's answer to a status query for a submitting order, whose submission outcome is uncertain. An
+     * order the broker holds open becomes open under the broker order identity and records `OrderAccepted`; when the
+     * broker executed part of its quantity, the execution progress is partial and it also records `OrderPartlyFilled`.
+     * An order the broker filled completely ends as filled and records `OrderAccepted` and `OrderFilled`. An order the
+     * broker cancelled ends as cancelled with the quantity the broker executed, and records `OrderAccepted` and
+     * `OrderCancelled`. An order the broker rejected ends as rejected and records `OrderRejected`. An order the broker
+     * does not know stays submitting while its signal validity lasts; once it has ended, the order lapses and records
+     * `OrderLapsed`. Only that explicit answer lapses a submitting order. An answer for an order that is no longer
+     * submitting, such as one another query already resolved, changes nothing.
+     *
+     * @return bool whether the answer changed the order
+     *
+     * @throws InvalidOrderValueException when the executed quantity contradicts the answer or the order quantity
      */
     public function resolveSubmission(OrderStatusAtBroker $statusAtBroker, DateTimeImmutable $validUntil, DateTimeImmutable $at, DomainEventRecorderInterface $recorder): bool
     {
-        return false;
+        if ($this->status !== OrderStatus::Submitting) {
+            return false;
+        }
+
+        return match ($statusAtBroker->status()) {
+            StatusAtBroker::Unknown => $this->lapseOnceSignalValidityEnded($validUntil, $at, $recorder),
+            StatusAtBroker::Rejected => $this->rejectAsAnswered($statusAtBroker->rejection(), $at, $recorder),
+            StatusAtBroker::Open, StatusAtBroker::Filled, StatusAtBroker::Cancelled => $this->acceptAsAnswered($statusAtBroker, $at, $recorder),
+        };
     }
 
     /**
@@ -571,6 +592,84 @@ final class Order
     {
         if (! $consistent) {
             throw new InvalidOrderStateException(sprintf('The stored order "%s" %s', $id->toString(), $inconsistency));
+        }
+    }
+
+    /**
+     * Ends the order as lapsed and records `OrderLapsed` with the status it had, and with its client order identity if
+     * it lapsed while submitting.
+     */
+    private function lapse(?ClientOrderId $clientOrderId, DateTimeImmutable $lapsedAt, DomainEventRecorderInterface $recorder): void
+    {
+        $previousStatus = $this->status;
+        $this->status = OrderStatus::Lapsed;
+        $this->endedAt = $lapsedAt;
+        $recorder->record(new OrderLapsed($this->id, $this->tradeSignalId, $previousStatus, $lapsedAt, $clientOrderId));
+    }
+
+    /**
+     * A submitting order that the broker does not know lapses only once its signal validity has ended.
+     */
+    private function lapseOnceSignalValidityEnded(DateTimeImmutable $validUntil, DateTimeImmutable $at, DomainEventRecorderInterface $recorder): bool
+    {
+        if ($at < $validUntil) {
+            return false;
+        }
+        $this->lapse(ClientOrderId::of($this->id), $at, $recorder);
+
+        return true;
+    }
+
+    private function rejectAsAnswered(OrderRejection $rejection, DateTimeImmutable $rejectedAt, DomainEventRecorderInterface $recorder): bool
+    {
+        $this->reject($rejection, $rejectedAt, $recorder);
+
+        return true;
+    }
+
+    /**
+     * Records the acceptance of an order that the broker holds or held, then what the broker did with it.
+     *
+     * @throws InvalidOrderValueException when the executed quantity contradicts the answer or the order quantity
+     */
+    private function acceptAsAnswered(OrderStatusAtBroker $statusAtBroker, DateTimeImmutable $at, DomainEventRecorderInterface $recorder): bool
+    {
+        $executedQuantity = $statusAtBroker->executedQuantity();
+        $this->ensureWithinQuantity($executedQuantity);
+        $this->ensureAnswerMatchesQuantity($statusAtBroker->status(), $executedQuantity);
+        $brokerOrderId = $statusAtBroker->brokerOrderId();
+        $this->accept($brokerOrderId, $at, $recorder);
+        if ($statusAtBroker->status() !== StatusAtBroker::Cancelled) {
+            $this->recordFill($executedQuantity, $at, $recorder);
+
+            return true;
+        }
+        $this->executedQuantity = $executedQuantity;
+        $this->executionProgress = ExecutionProgress::of($executedQuantity->units(), $this->quantity->units());
+        $this->status = OrderStatus::Cancelled;
+        $this->endedAt = $at;
+        $recorder->record(new OrderCancelled($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $executedQuantity, $at));
+
+        return true;
+    }
+
+    /**
+     * A filled order has its entire quantity executed, and an open or cancelled one has part of it left.
+     *
+     * @throws InvalidOrderValueException
+     */
+    private function ensureAnswerMatchesQuantity(StatusAtBroker $status, ExecutedQuantity $executedQuantity): void
+    {
+        $executedUnits = $executedQuantity->units();
+        $units = $this->quantity->units();
+        $inconsistency = match (true) {
+            $status === StatusAtBroker::Filled && $executedUnits !== $units => 'filled with the executed quantity %2$d, which is not its quantity %3$d.',
+            $status === StatusAtBroker::Open && $executedUnits === $units => 'open with the executed quantity %2$d, which leaves nothing of its quantity %3$d open.',
+            $status === StatusAtBroker::Cancelled && $executedUnits === $units => 'cancelled with the executed quantity %2$d, which leaves nothing of its quantity %3$d to cancel.',
+            default => null,
+        };
+        if ($inconsistency !== null) {
+            throw new InvalidOrderValueException(sprintf('The broker reports the order "%1$s" '.$inconsistency, $this->id->toString(), $executedUnits, $units));
         }
     }
 

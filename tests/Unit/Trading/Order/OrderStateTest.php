@@ -21,9 +21,11 @@ use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderApproved;
+use TradeManeuver\Trading\Domain\Order\Event\OrderCancelled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCreated;
 use TradeManeuver\Trading\Domain\Order\Event\OrderExpired;
 use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
+use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRefused;
 use TradeManeuver\Trading\Domain\Order\Event\OrderSubmissionStarted;
 use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderStateException;
@@ -34,6 +36,7 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\LimitPrice;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderQuantity;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 
 final class OrderStateTest extends TestCase
@@ -91,6 +94,9 @@ final class OrderStateTest extends TestCase
         yield 'submission started event' => [OrderSubmissionStarted::class];
         yield 'accepted event' => [OrderAccepted::class];
         yield 'filled event' => [OrderFilled::class];
+        yield 'cancelled event' => [OrderCancelled::class];
+        yield 'lapsed event' => [OrderLapsed::class];
+        yield 'answer of the broker to a status query' => [OrderStatusAtBroker::class];
         yield 'submission' => [OrderSubmission::class];
         yield 'client order identity' => [ClientOrderId::class];
         yield 'broker order identity' => [BrokerOrderId::class];
