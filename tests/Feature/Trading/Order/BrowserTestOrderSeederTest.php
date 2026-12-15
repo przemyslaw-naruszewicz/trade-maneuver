@@ -184,7 +184,7 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame(['DEMO_A', '11.05', 'none'], [$approved->instrument_symbol, $approved->limit_price, $approved->execution_progress]);
         $this->assertFalse($this->app->make(TradingSessionCalendarInterface::class)->isOpen(new Mic('DEMO'), CarbonImmutable::now()), 'The seeder was expected to leave the configured calendar in place.');
         $this->assertSame(
-            ['approved DEMO_A', 'expired DEMO_B', 'filled DEMO_A', 'lapsed DEMO_A', 'open DEMO_B', 'open DEMO_C', 'rejected DEMO_D'],
+            ['approved DEMO_A', 'expired DEMO_B', 'filled DEMO_A', 'lapsed DEMO_A', 'open DEMO_B', 'open DEMO_C', 'rejected DEMO_D', 'submitting DEMO_F'],
             OrderOverviewReadModel::query()->whereNotIn('status', ['awaiting_approval', 'refused_by_operator'])->orderBy('status')->orderBy('instrument_symbol')->get()
                 ->map(fn (OrderOverviewReadModel $order): string => $order->status.' '.$order->instrument_symbol)->all(),
         );
@@ -198,7 +198,7 @@ final class BrowserTestOrderSeederTest extends TestCase
         foreach ($screen->querySelectorAll('#non-terminal-orders + * tbody td:nth-child(2)') as $cell) {
             $statuses[] = [$cell->querySelector('.status')?->textContent, $cell->querySelector('.note')?->textContent];
         }
-        $this->assertSame([['Open', null], ['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
+        $this->assertSame([['Submitting', 'Since 10:00:00 UTC'], ['Open', null], ['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
     }
 
     public function test_the_seeder_creates_the_expired_demo_b_order_the_lapsed_demo_a_order_and_the_open_demo_c_order_of_the_orders_mockup(): void
@@ -223,6 +223,22 @@ final class BrowserTestOrderSeederTest extends TestCase
             $this->assertSame('demo-analytics', $order->analytics_application);
             $this->assertSame('200.00', $order->order_amount);
         }
-        $this->assertSame(['DEMO_B', 'DEMO_C', 'DEMO_A'], OrderOverviewReadModel::otherNonTerminal()->pluck('instrument_symbol')->all(), 'The non-terminal orders were expected in the order of the mockup.');
+        $this->assertSame(['DEMO_F', 'DEMO_B', 'DEMO_C', 'DEMO_A'], OrderOverviewReadModel::otherNonTerminal()->pluck('instrument_symbol')->all(), 'The non-terminal orders were expected in the order of the mockup.');
+    }
+
+    public function test_the_seeder_creates_the_submitting_demo_f_order_of_the_orders_mockup_whose_submission_response_the_simulated_broker_lost(): void
+    {
+        $this->seed(BrowserTestOrderSeeder::class);
+
+        $submitting = OrderOverviewReadModel::otherNonTerminal()->where('status', 'submitting')->sole();
+        $this->assertSame(
+            ['DEMO_F', 'DEMO', '16.58', 'EUR', 12, 'none', 0, null],
+            [$submitting->instrument_symbol, $submitting->instrument_mic, $submitting->limit_price, $submitting->currency, $submitting->quantity, $submitting->execution_progress, $submitting->executed_quantity, $submitting->ended_at],
+        );
+        $this->assertSame('2026-11-09 10:00:00+00', $submitting->submission_started_at);
+        $this->assertSame(['demo-analytics', '200.00'], [$submitting->analytics_application, $submitting->order_amount]);
+        $this->assertNull(DB::table('trading_orders')->where('id', $submitting->id)->value('broker_order_id'));
+        $this->assertNull(DB::table('trading_trade_signals')->where('id', $submitting->trade_signal_id)->value('outcome'));
+        $this->assertSame(['open', 0], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$submitting->id)->first(['status', 'executed_quantity'])));
     }
 }
