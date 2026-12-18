@@ -34,11 +34,12 @@ The intake transaction queues an evaluation job for each accepted trade signal, 
 
 ## CI quality checks
 
-Run `make ci` (or `sh bin/ci`) from the host. It builds the PHP image with PCOV, installs locked Composer dependencies, starts PostgreSQL and RabbitMQ, ensures the separate test database exists, and runs `composer ci` in a disposable PHP container with test configuration. It keeps the existing application key and database data. PCOV is disabled during normal development and enabled for mutation coverage.
+Run `make ci` (or `sh bin/ci`) from the host. It builds the PHP image with PCOV, installs locked Composer dependencies, runs `npm audit` in the `node` container, starts PostgreSQL and RabbitMQ, ensures the separate test database exists, and runs `composer ci` in a disposable PHP container with test configuration. It keeps the existing application key and database data. PCOV is disabled during normal development and enabled for mutation coverage.
 
 | Check | Configuration |
 | --- | --- |
 | Composer validation and `composer audit --locked` | `composer.json`, `composer.lock` |
+| `npm audit`: known vulnerabilities in the npm packages of `package-lock.json`, of any severity; `CI_WITH_MUTATION=only` skips it | `package.json`, `package-lock.json` |
 | PHP CS Fixer in check mode: PSR-12 with explicit adjustments matching the existing Pint style | `.php-cs-fixer.dist.php` |
 | PHPStan with Larastan at level 8, with cognitive complexity limits of 9 per function or method and 30 per class (`tomasvotruba/cognitive-complexity`), disallowed calls (`spaze/phpstan-disallowed-calls`), and architecture rules (`phpat/phpat`) | `phpstan.neon.dist`, `tests/Architecture/ArchitectureRules.php` |
 | PHPMD with six rules at their default limits: `CyclomaticComplexity`, `NPathComplexity`, `ExcessiveMethodLength`, `ExcessiveParameterList` (constructors exempt), `EmptyCatchBlock`, and `UnusedLocalVariable` | `phpmd.xml` |

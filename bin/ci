@@ -28,6 +28,12 @@ export LOCAL_GID="${LOCAL_GID:-${mount_owner#*:}}"
 docker compose run --rm -T --no-deps \
     -e COMPOSER_CACHE_DIR=/var/www/html/storage/framework/cache/composer \
     app composer install --no-interaction --prefer-dist --no-progress
+
+# The full Infection run checks only mutations, so it skips the dependency audits.
+if [ "$composer_script" != ci:mutation ]; then
+    printf 'Running npm audit\n'
+    docker compose run --rm -T --no-deps -e npm_config_update_notifier=false node npm audit
+fi
 docker compose up -d --wait postgres rabbitmq
 docker compose exec -T postgres sh /docker-entrypoint-initdb.d/10-create-test-database.sh
 
