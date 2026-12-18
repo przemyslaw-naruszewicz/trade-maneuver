@@ -42,6 +42,7 @@ final class OrderSubmissionTest extends TestCase
         $this->assertSame(OrderStatus::Submitting, $state->status);
         $this->assertNull($state->brokerOrderId);
         $this->assertNull($state->endedAt, 'A submitting order has not ended.');
+        $this->assertSame(self::STARTED_AT, $state->submissionStartedAt?->format('Y-m-d\TH:i:s.u\Z'), 'The order was expected to keep the time its submission started.');
         $this->assertSame('tm-'.OrderBuilder::ID, $submission->clientOrderId->toString());
         $this->assertSame('DEMO-ACCOUNT-1', $submission->brokerageAccount->identifier());
         $this->assertSame('DEMO_A', $submission->instrument->symbol());

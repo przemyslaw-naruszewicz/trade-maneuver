@@ -14,7 +14,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\TradeSignalId;
  * The public `tm.signal-outcome.v1` message, documented in docs/integration.md. The recipient is the analytics
  * application that sent the trade signal; it routes the message and is not part of the payload. A field that does not
  * apply to the outcome is absent: only a signal rejection has violations, only a signal decline a reason, and only an
- * order fill and an order expiry an executed quantity, which an order expiry reports even when it is zero.
+ * order fill, an order expiry, and an order cancellation an executed quantity, which the last two report even when it
+ * is zero.
  */
 final readonly class SignalOutcomeIntegrationEvent
 {

@@ -24,4 +24,10 @@ enum SimulatedOrderBehavior: string
 
     /** Rejected on submission, so the order is never open. */
     case Reject = 'reject';
+
+    /**
+     * Accepted, but the response to the submission is lost, so the submission fails as a timeout does; completely
+     * filled at the order's limit price only at the first step after a status query has found the order.
+     */
+    case LoseSubmissionResponse = 'lose_submission_response';
 }

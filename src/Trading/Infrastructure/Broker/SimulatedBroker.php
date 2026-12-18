@@ -15,7 +15,9 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
+use TradeManeuver\Trading\Domain\Order\ValueObject\OrderStatusAtBroker;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderSubmission;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\Instrument;
 use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
@@ -115,6 +117,9 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
         } catch (QueryException $exception) {
             throw new BrokerUnavailableException('The simulated broker could not record the order.', previous: $exception);
         }
+        if ($behavior === SimulatedOrderBehavior::LoseSubmissionResponse) {
+            throw new BrokerUnavailableException('The response of the simulated broker to the submission was lost.');
+        }
         if ($order->status === self::REJECTED) {
             return new OrderRejection(self::REJECTION_REASON);
         }
@@ -139,6 +144,40 @@ final readonly class SimulatedBroker implements BrokerGatewayInterface
         } catch (QueryException $exception) {
             throw new BrokerUnavailableException('The simulated broker could not record the cancellation.', previous: $exception);
         }
+    }
+
+    /**
+     * Answers with the status of the simulated order and the quantity executed for it, which includes fills that its
+     * step has not delivered yet; an order it does not hold is unknown to it. It marks the order found, which lets an
+     * order whose submission response it lost fill.
+     *
+     * @throws BrokerUnavailableException when the simulated broker cannot read its orders
+     */
+    public function queryOrderStatus(ClientOrderId $clientOrderId): OrderStatusAtBroker
+    {
+        try {
+            $this->orders()->where('client_order_id', $clientOrderId->toString())->whereNull('found_by_status_query_at')->update([
+                'found_by_status_query_at' => $this->clock->now()->format(self::TIME_FORMAT),
+            ]);
+            /** @var object{broker_order_id: string, status: string, executed_quantity: int}|null $order */
+            $order = $this->orders()->where('client_order_id', $clientOrderId->toString())->first(['broker_order_id', 'status', 'executed_quantity']);
+        } catch (QueryException $exception) {
+            throw new BrokerUnavailableException('The simulated broker could not answer the status query.', previous: $exception);
+        }
+        if ($order === null) {
+            return OrderStatusAtBroker::unknown();
+        }
+        if ($order->status === self::REJECTED) {
+            return OrderStatusAtBroker::rejected(new OrderRejection(self::REJECTION_REASON));
+        }
+        $brokerOrderId = new BrokerOrderId($order->broker_order_id);
+        $executedQuantity = ExecutedQuantity::of($order->executed_quantity);
+
+        return match ($order->status) {
+            SimulatedBrokerStep::FILLED => OrderStatusAtBroker::filled($brokerOrderId, $executedQuantity),
+            SimulatedBrokerStep::CANCELLED => OrderStatusAtBroker::cancelled($brokerOrderId, $executedQuantity),
+            default => OrderStatusAtBroker::open($brokerOrderId, $executedQuantity),
+        };
     }
 
     private function orders(): Builder

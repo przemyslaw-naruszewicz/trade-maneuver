@@ -18,6 +18,8 @@ final readonly class OrderRowPresentation
 {
     private const string DATE_TIME = 'j M, H:i';
 
+    private const string TIME = 'H:i:s';
+
     private function __construct(
         public string $id,
         public string $instrumentSymbol,
@@ -37,9 +39,14 @@ final readonly class OrderRowPresentation
         public string $version,
     ) {}
 
+    /**
+     * A submitting order has the time its submission started under its status.
+     */
     public static function of(OrderOverviewReadModel $order): self
     {
-        return self::withStatusNote($order, null);
+        $submissionStartedAt = $order->status === OrderStatus::Submitting->value ? $order->submission_started_at : null;
+
+        return self::withStatusNote($order, $submissionStartedAt === null ? null : sprintf('Since %s', self::utc($submissionStartedAt, self::TIME)));
     }
 
     /**
@@ -87,6 +94,7 @@ final readonly class OrderRowPresentation
             OrderStatus::Expired => ['Expired', 'status-expired'],
             OrderStatus::Rejected => ['Rejected', 'status-rejected'],
             OrderStatus::Lapsed => ['Lapsed', 'status-lapsed'],
+            OrderStatus::Cancelled => ['Cancelled', 'status-cancelled'],
         };
     }
 
@@ -116,10 +124,10 @@ final readonly class OrderRowPresentation
         return sprintf('%d%%', intdiv(200 * $executedQuantity + $quantity, 2 * $quantity));
     }
 
-    private static function utc(string $time): string
+    private static function utc(string $time, string $format = self::DATE_TIME): string
     {
         $utc = new DateTimeZone('UTC');
 
-        return sprintf('%s UTC', new DateTimeImmutable($time, $utc)->setTimezone($utc)->format(self::DATE_TIME));
+        return sprintf('%s UTC', new DateTimeImmutable($time, $utc)->setTimezone($utc)->format($format));
     }
 }

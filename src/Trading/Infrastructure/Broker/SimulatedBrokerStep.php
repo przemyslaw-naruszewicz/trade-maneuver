@@ -30,7 +30,7 @@ final readonly class SimulatedBrokerStep
 
     public const string CANCELLED = 'cancelled';
 
-    private const string FILLED = 'filled';
+    public const string FILLED = 'filled';
 
     /**
      * The executed quantity that an order scripted to fill partly reaches at each step: 12 units at the first step and
@@ -59,7 +59,11 @@ final readonly class SimulatedBrokerStep
     {
         $this->orders()
             ->where('status', self::OPEN)
-            ->where('behavior', SimulatedOrderBehavior::FillCompletely->value)
+            ->where(fn (Builder $orders) => $orders
+                ->where('behavior', SimulatedOrderBehavior::FillCompletely->value)
+                ->orWhere(fn (Builder $lost) => $lost
+                    ->where('behavior', SimulatedOrderBehavior::LoseSubmissionResponse->value)
+                    ->whereNotNull('found_by_status_query_at')))
             ->update([
                 'status' => self::FILLED,
                 'executed_quantity' => $this->connection->raw('quantity'),

@@ -29,6 +29,7 @@ final class OrderRowPresentationTest extends TestCase
         yield 'expired' => ['expired', 'Expired', 'status-expired'];
         yield 'rejected' => ['rejected', 'Rejected', 'status-rejected'];
         yield 'lapsed' => ['lapsed', 'Lapsed', 'status-lapsed'];
+        yield 'cancelled' => ['cancelled', 'Cancelled', 'status-cancelled'];
     }
 
     #[DataProvider('statuses')]
@@ -44,6 +45,18 @@ final class OrderRowPresentationTest extends TestCase
     {
         $this->assertSame('Waiting for a trading session', OrderRowPresentation::waitingForTradingSession($this->order(['status' => 'approved']))->statusNote);
         $this->assertNull(OrderRowPresentation::of($this->order(['status' => 'approved']))->statusNote);
+    }
+
+    public function test_a_submitting_order_has_the_time_its_submission_started_in_utc_under_its_status(): void
+    {
+        $presentation = OrderRowPresentation::of($this->order(['status' => 'submitting', 'submission_started_at' => '2026-11-09 14:01:48.75+01']));
+
+        $this->assertSame('Since 13:01:48 UTC', $presentation->statusNote);
+    }
+
+    public function test_an_order_no_longer_submitting_has_no_note_with_the_time_its_submission_started(): void
+    {
+        $this->assertNull(OrderRowPresentation::of($this->order(['status' => 'open', 'submission_started_at' => '2026-11-09 13:01:48+00']))->statusNote);
     }
 
     public function test_the_row_shows_the_execution_progress_the_limit_price_and_the_times_in_utc(): void
@@ -120,6 +133,7 @@ final class OrderRowPresentationTest extends TestCase
             'instrument_mic' => 'DEMO',
             'valid_until' => '2026-11-10 17:00:00+00',
             'ended_at' => null,
+            'submission_started_at' => null,
             ...$overrides,
         ]);
 

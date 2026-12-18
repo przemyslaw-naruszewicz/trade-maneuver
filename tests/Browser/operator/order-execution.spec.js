@@ -139,3 +139,24 @@ for (const theme of ['light', 'dark']) {
         }
     });
 }
+
+// BrowserTestOrderSeeder also creates the submitting DEMO_F order of orders.html, approved with the limit price 16.58 EUR
+// for 12 units, whose submission response the simulated broker loses. The time submission started depends on the run,
+// so an assertion checks its note, which stays out of the comparison.
+for (const theme of ['light', 'dark']) {
+    test(`the status badge and execution progress of the submitting DEMO_F row match orders.html in the ${theme} theme`, async ({ page }) => {
+        await storeTheme(page, theme);
+        await page.goto('/orders');
+
+        const row = 'tr:has(.status-submitting)';
+        const cell = (column) => page.locator(`${row} > td:nth-child(${column})`);
+        await expect(cell(1)).toHaveText('DEMO_FDEMO');
+        await expect(cell(2).locator('.status')).toHaveText('Submitting');
+        await expect(cell(2).locator('.note')).toHaveText(/^Since \d\d:\d\d:\d\d UTC$/);
+        await expect(cell(3)).toHaveText('None, 0 of 12');
+        await expect(cell(4)).toHaveText('16.58 EUR');
+        for (const selector of [`${row} .status-submitting`, `${row} .meter`]) {
+            await expectToMatchMockup(page, 'orders.html', { theme, selector, pinned: true });
+        }
+    });
+}

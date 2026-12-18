@@ -48,9 +48,20 @@ return [
             ['symbol' => 'DEMO_B', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'fill_partly'],
             ['symbol' => 'DEMO_C', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'never_fill'],
             ['symbol' => 'DEMO_D', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'reject'],
+            ['symbol' => 'DEMO_F', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'lose_submission_response'],
             ['symbol' => 'DEMO_G', 'exchange' => 'DEMO', 'quote_currency' => 'USD', 'available' => true],
             ['symbol' => 'DEMO_H', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => false],
         ],
+    ],
+    // The scheduled step that resolves orders left submitting by an uncertain submission through status queries.
+    'submission_resolution' => [
+        // How often the scheduler runs the step: 1, 2, 5, 10, 15, 20, 30, or 60 seconds.
+        'interval_seconds' => (int) env('TRADING_SUBMISSION_RESOLUTION_INTERVAL_SECONDS', 30),
+        // How long an order is submitting before the step queries its status. It exceeds the 90-second timeout of the
+        // queue worker that submits orders, so no query overtakes a submission still in progress.
+        'grace_period_seconds' => (int) env('TRADING_SUBMISSION_RESOLUTION_GRACE_PERIOD_SECONDS', 120),
+        // After each failed resolution the wait before the next query doubles, starting at the interval, up to this.
+        'max_backoff_seconds' => (int) env('TRADING_SUBMISSION_RESOLUTION_MAX_BACKOFF_SECONDS', 900),
     ],
     'trading_session_calendar' => [
         // The calendar adapter, which must be selected explicitly: `static`, the static configuration below.
