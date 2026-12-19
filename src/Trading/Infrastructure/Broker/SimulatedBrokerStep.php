@@ -21,10 +21,10 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
  * behavior, filling them at their limit price, then delivers each fill not yet delivered through the command bus, as
  * any broker gateway adapter does, with the order's executed quantity so far, and then reports each cancellation not
  * yet reported whose fills are all delivered, with the order's executed quantity in all: as a confirmation of the
- * cancellation Trade Maneuver requested, or as a cancellation the simulated broker made on its own. A fill or a confirmation is
- * marked delivered only after its command succeeds, so a failed delivery is repeated by the next step, and a repeated
- * step does not deliver it again. Should a step stop between the command and the mark, Trade Maneuver counts what was
- * delivered again only once.
+ * cancellation Trade Maneuver requested, or as a cancellation the simulated broker made on its own. A fill or a
+ * confirmation is marked delivered only after its command succeeds, so a failed delivery is repeated by the next
+ * step, and a repeated step does not deliver it again. Should a step stop between the command and the mark, Trade
+ * Maneuver counts what was delivered again only once.
  */
 final readonly class SimulatedBrokerStep
 {
@@ -188,11 +188,12 @@ final readonly class SimulatedBrokerStep
         /** @var object{broker_order_id: string, client_order_id: string, executed_quantity: int, cancelled_on_its_own: bool} $cancellation */
         foreach ($cancellations as $cancellation) {
             $clientOrderId = $cancellation->client_order_id;
-            $reported = [ClientOrderId::fromString($clientOrderId), ExecutedQuantity::of($cancellation->executed_quantity)];
+            $reportedClientOrderId = ClientOrderId::fromString($clientOrderId);
+            $executedQuantity = ExecutedQuantity::of($cancellation->executed_quantity);
             try {
                 $this->commandBus->dispatch($cancellation->cancelled_on_its_own
-                    ? new RecordOrderCancellationByBrokerCommand(...$reported)
-                    : new RecordOrderCancellationCommand(...$reported));
+                    ? new RecordOrderCancellationByBrokerCommand($reportedClientOrderId, $executedQuantity)
+                    : new RecordOrderCancellationCommand($reportedClientOrderId, $executedQuantity));
             } catch (Throwable $exception) {
                 // Any failure leaves the confirmation undelivered for the next step, so one does not stop the others.
                 $this->logger->error('The simulated broker could not confirm a cancellation. The next step confirms it again.', [

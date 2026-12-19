@@ -24,25 +24,25 @@ final readonly class OrderCancelledAuditHandler
 
     public function handle(OrderCancelled $event, AuditContext $context): void
     {
-        $chain = ['tradeSignalId' => $event->tradeSignalId->toString()];
+        $brokerIds = [];
         if ($event->clientOrderId !== null) {
-            $chain['clientOrderId'] = $event->clientOrderId->toString();
+            $brokerIds['clientOrderId'] = $event->clientOrderId->toString();
         }
         if ($event->brokerOrderId !== null) {
-            $chain['brokerOrderId'] = $event->brokerOrderId->toString();
+            $brokerIds['brokerOrderId'] = $event->brokerOrderId->toString();
         }
         $reason = $event->reason === null ? [] : ['reason' => $event->reason->value];
         $executedQuantity = $event->executedQuantity->units();
         $this->auditTrail->record(new AuditRecordDto($context->actor, $event->cancelledAt, 'order', $event->id->toString(), 'cancelled', [
-            ...$chain,
+            'tradeSignalId' => $event->tradeSignalId->toString(),
+            ...$brokerIds,
             'executedQuantity' => (string) $executedQuantity,
             ...$reason,
         ]));
-        $logContext = ['signalId' => $chain['tradeSignalId'], 'orderId' => $event->id->toString()];
-        unset($chain['tradeSignalId']);
         $this->logger->info($event->reason === null ? 'The broker cancelled an order on its own.' : 'An order ended as cancelled.', [
-            ...$logContext,
-            ...$chain,
+            'signalId' => $event->tradeSignalId->toString(),
+            'orderId' => $event->id->toString(),
+            ...$brokerIds,
             'executedQuantity' => $executedQuantity,
             ...$reason,
         ]);

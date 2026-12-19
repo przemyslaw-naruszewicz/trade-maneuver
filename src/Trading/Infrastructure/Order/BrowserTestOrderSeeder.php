@@ -236,9 +236,10 @@ final class BrowserTestOrderSeeder extends Seeder
      * Seeds the lapsed DEMO_A order, the expired DEMO_B order, the open DEMO_C order, and the DEMO_E order that the
      * simulated broker cancels on its own. Neither a queue worker nor the scheduler runs in the e2e environment, so the
      * seeder submits the DEMO_B, DEMO_C, and DEMO_E orders, runs two steps of the simulated broker, records the signal
-     * outcome of the DEMO_E order, raises the time event "signal validity ends" once the signal validity of the DEMO_A and DEMO_B
-     * orders has ended, runs the step that confirms the cancellation, and records the signal outcomes. The end of
-     * signal validity is the only time that the seeder moves forward, through a clock of its own, which it then removes.
+     * outcome of the DEMO_E order, raises the time event "signal validity ends" once the signal validity of the DEMO_A
+     * and DEMO_B orders has ended, runs the step that confirms the cancellation, and records the signal outcomes. The
+     * end of signal validity is the only time that the seeder moves forward, through a clock of its own, which it then
+     * removes.
      */
     private function seedOrdersWhoseSignalValidityEnds(string $operatorId, DateTimeImmutable $seededAt, Container $container): void
     {

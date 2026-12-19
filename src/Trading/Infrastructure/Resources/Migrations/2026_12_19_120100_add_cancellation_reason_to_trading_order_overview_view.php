@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\DB;
 return new class extends Migration
 {
     /**
-     * The read side of orders gains the cancellation reason, which the orders screen shows for a cancelling order. A view that joins two
-     * tables is not updatable, so PostgreSQL refuses every write through it (ADR-0004).
+     * The read side of orders gains the cancellation reason, which the orders screen shows for a cancelling order. A
+     * view that joins two tables is not updatable, so PostgreSQL refuses every write through it (ADR-0004).
      */
     public function up(): void
     {
