@@ -21,6 +21,7 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
 use TradeManeuver\Trading\Application\Workflow\OrderSubmission\OrderSubmissionOrchestrator;
+use TradeManeuver\Trading\Application\Workflow\SignalValidityEnd\SignalValidityEndOrchestrator;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 use TradeManeuver\Trading\Ui\Livewire\Orders;
 
@@ -82,6 +83,25 @@ final class OrderScreenCancellationTest extends TestCase
                 'It has not been submitted, so it never reaches the broker.',
             ])
             ->assertSeeHtml('<tr class="inline-confirm"');
+    }
+
+    public function test_the_confirmation_of_an_open_order_with_nothing_executed_mentions_no_executed_units(): void
+    {
+        $this->addOrder('DEMO_C', '2026-11-10T18:00:00Z', '27.00');
+        $this->approveOrderOf('DEMO_C');
+        $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($this->orderIdOf('DEMO_C')));
+
+        $this->screen()->call('openCancellation', $this->orderIdOf('DEMO_C'))
+            ->assertSeeTextInOrder(['Cancel the open order for DEMO_C?', 'Trade Maneuver requests cancellation at the broker.', 'Cancel order'])
+            ->assertDontSeeText('are already executed and stay executed');
+    }
+
+    public function test_an_order_cancelling_at_the_end_of_signal_validity_shows_that_reason(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T17:00:00Z'));
+        $this->app->make(SignalValidityEndOrchestrator::class)->endSignalValidityOfOrders();
+
+        $this->screen()->assertSeeHtmlInOrder(['DEMO_B', '<span class="status status-cancelling">Cancelling</span>', '<span class="note mt-1 block">Reason: end of signal validity</span>']);
     }
 
     public function test_an_update_keeps_the_open_confirmation(): void

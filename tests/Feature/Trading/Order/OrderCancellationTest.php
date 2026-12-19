@@ -17,6 +17,7 @@ use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommand;
 use TradeManeuver\Trading\Application\Order\Exception\OrderCancellationRefusedException;
+use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
@@ -125,6 +126,71 @@ final class OrderCancellationTest extends TestCase
         $order = DB::table('trading_orders')->where('id', $orderId)->sole();
         $this->assertSame('cancelled', $order->status);
         $this->assertSame('2026-11-09 11:01:00+00', $order->ended_at);
+    }
+
+    public function test_each_run_of_the_time_event_requests_again_the_cancellation_of_every_order_the_operator_cancelled(): void
+    {
+        $demoA = $this->openOrderOf('DEMO_A');
+        $demoB = $this->openOrderOf('DEMO_B');
+        $this->cancel($demoA);
+        $this->cancel($demoB);
+        DB::table('jobs')->delete();
+
+        $this->signalValidityEnds();
+
+        $this->assertEqualsCanonicalizing(['tm-'.$demoA, 'tm-'.$demoB], $this->cancellationRequests());
+    }
+
+    public function test_the_cancellation_of_an_approved_order_is_audited_with_the_operator_as_the_reason_and_queues_its_signal_outcome(): void
+    {
+        $this->addOrder('DEMO_A', self::VALID_UNTIL, '68.00');
+        $orderId = $this->orderIdOf('DEMO_A');
+        $this->approveOrderOf('DEMO_A');
+        DB::table('jobs')->delete();
+
+        $this->cancel($orderId);
+
+        $audit = DB::table('trading_audit_records')->where('entity_id', $orderId)->where('action', 'cancelled')->sole();
+        $this->assertSame('operator:'.$this->operatorModel()->id, $audit->actor);
+        $this->assertEquals([
+            'tradeSignalId' => (string) DB::table('trading_orders')->where('id', $orderId)->value('trade_signal_id'),
+            'executedQuantity' => '0',
+            'reason' => 'operator',
+        ], json_decode((string) $audit->values, true, 512, JSON_THROW_ON_ERROR));
+        $this->assertSame(1, $this->recordingJobs());
+        $this->assertSame([], $this->cancellationRequests(), 'An approved order was expected never to reach the broker.');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function identitiesOfNoOrder(): iterable
+    {
+        yield 'an order identity of no order' => ['01a28f4f-0000-7000-8000-000000000099'];
+        yield 'not an order identity' => ['not-an-order'];
+    }
+
+    #[DataProvider('identitiesOfNoOrder')]
+    public function test_the_cancellation_of_an_order_that_does_not_exist_is_refused_as_unknown(string $orderId): void
+    {
+        $this->expectException(UnknownOrderException::class);
+
+        $this->cancel($orderId);
+    }
+
+    public function test_a_cancellation_the_broker_made_on_its_own_queues_the_signal_outcome_once(): void
+    {
+        $this->brokerGateway->fillPartlyThenCancelOnItsOwn('DEMO_E', 5);
+        $orderId = $this->openOrderOf('DEMO_E');
+        $this->brokerGateway->deliverFills($this->commandBus());
+
+        $this->brokerGateway->deliverCancellationsOnItsOwn($this->commandBus());
+        $this->brokerGateway->deliverCancellationsOnItsOwn($this->commandBus());
+
+        $this->assertSame('cancelled', $this->statusOf($orderId));
+        $this->assertSame(1, $this->recordingJobs(), 'The cancellation was expected to queue the recording of the signal outcome once.');
+        $this->recordQueuedSignalOutcomes();
+        $this->assertSame([['outcome' => 'OrderCancelled', 'executedQuantity' => 5]], $this->signalOutcomes());
     }
 
     /**
