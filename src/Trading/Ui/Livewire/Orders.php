@@ -59,6 +59,9 @@ final class Orders extends Component
     /** @var array<string, string> the note typed in each open refuse form, by order */
     public array $refusals = [];
 
+    /** @var array<string, true> the orders whose cancel confirmation is open */
+    public array $cancellations = [];
+
     /** The message about the last decision that changed nothing, if any. */
     public ?string $notice = null;
 
@@ -130,6 +133,10 @@ final class Orders extends Component
         }
         $this->close($orderId);
     }
+
+    public function openCancellation(string $orderId): void {}
+
+    public function cancel(string $orderId, CommandBusInterface $commandBus): void {}
 
     public function render(ClockInterface $clock, TradingSessionCalendarInterface $tradingSessionCalendar): View
     {
