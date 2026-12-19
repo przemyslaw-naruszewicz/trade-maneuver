@@ -66,6 +66,7 @@ final class DeterministicBrokerGatewayTest extends BrokerGatewayContractTestCase
         $gateway->fillCompletely('DEMO_A');
         $gateway->rejectOrders('DEMO_D');
         $gateway->fillInParts('DEMO_B', 12, 4);
+        $gateway->fillPartlyThenCancelOnItsOwn('DEMO_E', 5);
 
         return $gateway;
     }
@@ -74,6 +75,7 @@ final class DeterministicBrokerGatewayTest extends BrokerGatewayContractTestCase
     {
         $this->assertInstanceOf(DeterministicBrokerGateway::class, $gateway);
         $gateway->confirmCancellations($commandBus);
+        $gateway->deliverCancellationsOnItsOwn($commandBus);
         $gateway->deliverFills($commandBus);
     }
 }

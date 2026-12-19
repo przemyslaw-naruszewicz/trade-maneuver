@@ -45,6 +45,8 @@ use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\Record
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellationByBroker\RecordOrderCancellationByBrokerCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellationByBroker\RecordOrderCancellationByBrokerCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommand;
@@ -187,6 +189,7 @@ final class TradingServiceProvider extends ServiceProvider
         RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
         EndOrderSignalValidityCommand::class => EndOrderSignalValidityCommandHandler::class,
         RecordOrderCancellationCommand::class => RecordOrderCancellationCommandHandler::class,
+        RecordOrderCancellationByBrokerCommand::class => RecordOrderCancellationByBrokerCommandHandler::class,
         RecordOrderStatusAtBrokerCommand::class => RecordOrderStatusAtBrokerCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,

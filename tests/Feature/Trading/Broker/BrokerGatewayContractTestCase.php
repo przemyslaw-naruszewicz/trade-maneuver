@@ -7,6 +7,7 @@ namespace Tests\Feature\Trading\Broker;
 use Tests\Support\Trading\CapturingCommandBus;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellationByBroker\RecordOrderCancellationByBrokerCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -37,13 +38,14 @@ abstract class BrokerGatewayContractTestCase extends TestCase
      * A broker gateway that lists DEMO_A as available and DEMO_H as unavailable, both quoted in EUR, knows no other
      * instrument on the exchange DEMO apart from those it scripts, fills every order for DEMO_A completely, fills
      * every order for DEMO_B in parts, 12 units at its first report and 4 more at its second, accepts every order for
-     * DEMO_C and never fills it, and rejects every order for DEMO_D.
+     * DEMO_C and never fills it, rejects every order for DEMO_D, and fills every order for DEMO_E by 5 units at its first
+     * report and cancels the remainder on its own at its second.
      */
     abstract protected function gateway(): BrokerGatewayInterface;
 
     /**
-     * Lets the broker gateway report the fills of the orders it accepted and the cancellations it was asked for
-     * through the command bus, as the broker does.
+     * Lets the broker gateway report the fills of the orders it accepted, the cancellations it was asked for, and the
+     * cancellations it made on its own through the command bus, as the broker does.
      */
     abstract protected function deliverBrokerReports(BrokerGatewayInterface $gateway, CommandBusInterface $commandBus): void;
 
@@ -226,6 +228,75 @@ abstract class BrokerGatewayContractTestCase extends TestCase
         $this->assertSame([], $commandBus->commands);
     }
 
+    public function test_a_cancellation_the_broker_makes_on_its_own_is_delivered_as_a_command_with_its_client_order_identity_and_the_executed_quantity(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_E', 14));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->assertEquals([new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(5))], $commandBus->commands);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(5)),
+            new RecordOrderCancellationByBrokerCommand($clientOrderId, ExecutedQuantity::of(5)),
+        ], $commandBus->commands);
+    }
+
+    public function test_an_order_the_broker_cancelled_on_its_own_gets_no_more_fills_and_a_later_cancellation_request_changes_nothing(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_E', 14));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(5))], self::commandsOf(RecordOrderFillCommand::class, $commandBus));
+        $this->assertSame([], self::commandsOf(RecordOrderCancellationCommand::class, $commandBus), 'A cancellation request after the broker cancelled the order on its own was expected to confirm nothing.');
+        $this->assertNotEmpty(self::commandsOf(RecordOrderCancellationByBrokerCommand::class, $commandBus));
+        foreach (self::commandsOf(RecordOrderCancellationByBrokerCommand::class, $commandBus) as $command) {
+            $this->assertEquals(new RecordOrderCancellationByBrokerCommand($clientOrderId, ExecutedQuantity::of(5)), $command);
+        }
+    }
+
+    public function test_a_cancellation_requested_before_the_broker_cancels_on_its_own_is_confirmed_as_requested(): void
+    {
+        $gateway = $this->gateway();
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_E', 14));
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $gateway->cancelOrder($clientOrderId);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(5)),
+            new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::of(5)),
+        ], $commandBus->commands);
+    }
+
+    public function test_a_status_query_finds_an_order_the_broker_cancelled_on_its_own_cancelled_with_the_quantity_executed_in_all(): void
+    {
+        $gateway = $this->gateway();
+        $brokerOrderId = $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_E', 14));
+        $this->assertInstanceOf(BrokerOrderId::class, $brokerOrderId);
+        $this->deliverBrokerReports($gateway, new CapturingCommandBus);
+        $this->deliverBrokerReports($gateway, new CapturingCommandBus);
+
+        $answer = $gateway->queryOrderStatus(ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID)));
+
+        $this->assertSame(StatusAtBroker::Cancelled, $answer->status());
+        $this->assertSame($brokerOrderId->toString(), $answer->brokerOrderId()->toString());
+        $this->assertSame(5, $answer->executedQuantity()->units());
+    }
+
     public function test_a_status_query_finds_an_accepted_order_open_under_its_broker_order_identity_with_nothing_executed(): void
     {
         $gateway = $this->gateway();
@@ -347,6 +418,17 @@ abstract class BrokerGatewayContractTestCase extends TestCase
     public function test_an_instrument_is_identified_by_its_symbol_together_with_its_exchange(): void
     {
         $this->assertNull($this->gateway()->lookUpInstrument(new Instrument('DEMO_A', new Mic('DEM0'))));
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param  class-string<T>  $type
+     * @return list<T> the commands of the type that the command bus received, in order
+     */
+    private static function commandsOf(string $type, CapturingCommandBus $commandBus): array
+    {
+        return array_values(array_filter($commandBus->commands, fn (object $command): bool => $command instanceof $type));
     }
 
     protected static function submissionOf(string $orderId, string $symbol = 'DEMO_A', int $quantity = 19): OrderSubmission

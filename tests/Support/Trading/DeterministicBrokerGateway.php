@@ -6,6 +6,7 @@ namespace Tests\Support\Trading;
 
 use Brick\Money\Currency;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellationByBroker\RecordOrderCancellationByBrokerCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -24,7 +25,8 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
  * cancellation requests, and status queries a test asks it to fail, loses the responses to the submissions a test
  * names, rejects the orders of the instruments a test names, reports the fills of the orders of the instruments a test
  * names, completely or in parts, executes or cancels the orders of the instruments a test names on acceptance, answers
- * status queries, and confirms the cancellations it was asked for.
+ * status queries, confirms the cancellations it was asked for, and cancels on its own, after a first fill, the orders
+ * of the instruments a test names.
  */
 final class DeterministicBrokerGateway implements BrokerGatewayInterface
 {
@@ -82,6 +84,12 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
 
     /** @var array<string, true> the orders the broker cancelled on its own, by client order identity */
     private array $ordersCancelledOnItsOwn = [];
+
+    /** @var array<string, int> the units filled before the broker cancels the remainder on its own, by symbol */
+    private array $unitsFilledBeforeCancellationOnItsOwn = [];
+
+    /** @var array<string, true> the orders whose remainder the broker cancels on its own at its next report, by client order identity */
+    private array $ordersToCancelOnItsOwn = [];
 
     /** @var list<ClientOrderId> */
     private array $statusQueries = [];
@@ -171,6 +179,39 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     }
 
     /**
+     * The broker fills every order for the instrument by the units given, capped so that at least one unit stays open,
+     * when it next reports its fills, and cancels the remainder on its own at its following report of cancellations it
+     * made on its own, unless Trade Maneuver asked for the cancellation first.
+     */
+    public function fillPartlyThenCancelOnItsOwn(string $symbol, int $units): void
+    {
+        $this->unitsFilledBeforeCancellationOnItsOwn[$symbol] = $units;
+    }
+
+    /**
+     * Cancels on its own the remainder of each order scripted to be cancelled that has had its first fill, and reports
+     * each cancellation it made on its own through the command bus, as the broker does, with the quantity it executed
+     * for the order in all. It reports each such cancellation again at each call, as a broker that repeats a report
+     * does.
+     */
+    public function deliverCancellationsOnItsOwn(CommandBusInterface $commandBus): void
+    {
+        foreach (array_keys($this->ordersToCancelOnItsOwn) as $clientOrderId) {
+            if (! isset($this->cancelledOrders[$clientOrderId])) {
+                $this->ordersCancelledOnItsOwn[$clientOrderId] = true;
+            }
+        }
+        foreach (array_keys($this->ordersToCancelOnItsOwn) as $clientOrderId) {
+            if (isset($this->ordersCancelledOnItsOwn[$clientOrderId])) {
+                $commandBus->dispatch(new RecordOrderCancellationByBrokerCommand(
+                    $this->acceptedOrders[$clientOrderId]['submission']->clientOrderId,
+                    ExecutedQuantity::of($this->reportedQuantities[$clientOrderId] ?? 0),
+                ));
+            }
+        }
+    }
+
+    /**
      * Records every submission. A scripted timeout leaves the order unaccepted, and an order for an instrument whose
      * orders the test rejects is rejected; otherwise the order is accepted once for its client order identity, with the
      * broker order identity DEMO-BROKER-ORDER-1 for the first, and so on. A scripted loss of the response fails the
@@ -255,6 +296,9 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
             $symbol = $submission->instrument->symbol();
             if (isset($this->symbolsFilledCompletely[$symbol])) {
                 $this->reportFill($commandBus, $submission, $submission->quantity->units());
+            } elseif (isset($this->unitsFilledBeforeCancellationOnItsOwn[$symbol])) {
+                $this->ordersToCancelOnItsOwn[$clientOrderId] = true;
+                $this->reportFill($commandBus, $submission, min($this->unitsFilledBeforeCancellationOnItsOwn[$symbol], $submission->quantity->units() - 1));
             } elseif (isset($this->partsBySymbol[$symbol])) {
                 $parts = $this->partsBySymbol[$symbol];
                 $reported = min(($this->reportsOfPartialFills[$clientOrderId] ?? 0) + 1, count($parts));
@@ -297,14 +341,15 @@ final class DeterministicBrokerGateway implements BrokerGatewayInterface
     /**
      * Cancels the remainder of each accepted order whose cancellation was requested and that is not completely filled,
      * and confirms the cancellation through the command bus, as the broker does, with the quantity it executed for the
-     * order in all. A request for an order filled completely or never accepted changes nothing. It confirms each
-     * cancellation again at each call, as a broker that repeats a report does.
+     * order in all. A request for an order filled completely, never accepted, or cancelled by the broker on its own
+     * changes nothing. It confirms each cancellation again at each call, as a broker that repeats a report does.
      */
     public function confirmCancellations(CommandBusInterface $commandBus): void
     {
         foreach (array_keys($this->requestedCancellations) as $clientOrderId) {
             $order = $this->acceptedOrders[$clientOrderId] ?? null;
-            if ($order !== null && ($this->reportedQuantities[$clientOrderId] ?? 0) < $order['submission']->quantity->units()) {
+            $cancelledOnItsOwn = isset($this->ordersCancelledOnItsOwn[$clientOrderId]);
+            if ($order !== null && ! $cancelledOnItsOwn && ($this->reportedQuantities[$clientOrderId] ?? 0) < $order['submission']->quantity->units()) {
                 $this->cancelledOrders[$clientOrderId] = true;
             }
         }
