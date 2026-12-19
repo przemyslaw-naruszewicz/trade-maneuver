@@ -43,6 +43,8 @@ final class OrderBuilder
 
     public const string CANCELLATION_STARTED_AT = '2026-11-10T16:00:00.250000Z';
 
+    public const string OPERATOR_CANCELLED_AT = '2026-11-09T12:00:00.250000Z';
+
     public static function settings(string $orderAmount = '1000.00', string $limitPriceTolerance = '2.00'): OrderSettings
     {
         return new OrderSettings(
@@ -116,6 +118,20 @@ final class OrderBuilder
             $order->recordFill(ExecutedQuantity::of($executedQuantity), new DateTimeImmutable(self::ACCEPTED_AT), new TestDomainEventRecorder);
         }
         $order->endSignalValidity(new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::CANCELLATION_STARTED_AT), new TestDomainEventRecorder);
+
+        return $order;
+    }
+
+    /**
+     * The open order, with the executed quantity given, cancelling because the operator cancelled it.
+     */
+    public static function cancellingByOperator(int $executedQuantity = 0, string $id = self::ID): Order
+    {
+        $order = self::open($id);
+        if ($executedQuantity > 0) {
+            $order->recordFill(ExecutedQuantity::of($executedQuantity), new DateTimeImmutable(self::ACCEPTED_AT), new TestDomainEventRecorder);
+        }
+        $order->cancel(new DateTimeImmutable(TradeSignalBuilder::VALID_UNTIL), new DateTimeImmutable(self::OPERATOR_CANCELLED_AT), new TestDomainEventRecorder);
 
         return $order;
     }

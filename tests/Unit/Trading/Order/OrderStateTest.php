@@ -339,6 +339,9 @@ final class OrderStateTest extends TestCase
         yield 'lapsed' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::None, 0, null];
         yield 'cancelled by the broker with no execution' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, null];
         yield 'cancelled by the broker with partial execution progress' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, null];
+        yield 'cancelling because the operator cancelled it' => [OrderStatus::Cancelling, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, CancellationReason::Operator];
+        yield 'cancelled after the operator cancelled it' => [OrderStatus::Cancelled, '2026-11-09T12:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, CancellationReason::Operator];
+        yield 'filled while the operator cancelled it' => [OrderStatus::Filled, '2026-11-09T12:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, CancellationReason::Operator];
     }
 
     #[DataProvider('storedCancellationStatesTheOrderProduces')]
@@ -388,9 +391,10 @@ final class OrderStateTest extends TestCase
         yield 'awaiting approval with a cancellation reason' => [OrderStatus::AwaitingApproval, null, null, ExecutionProgress::None, 0, $reason, $order.' is awaiting_approval, so it must not have a cancellation reason.'];
         yield 'rejected with a cancellation reason' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::None, 0, $reason, $order.' is rejected, so it must not have a cancellation reason.'];
         yield 'cancelled without an end time' => [OrderStatus::Cancelled, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, null, $order.' is cancelled, so it must have an end time.'];
-        yield 'cancelled without a broker order identity' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', null, ExecutionProgress::Partial, 40, null, $order.' is cancelled, so it must have a broker order identity.'];
+        yield 'cancelled without a broker order identity' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', null, ExecutionProgress::Partial, 40, null, $order.' is cancelled with a submission start time, so it must have a broker order identity.'];
         yield 'cancelled with complete execution progress' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, null, $order.' is cancelled, so its execution progress must be none or partial.'];
-        yield 'cancelled with a cancellation reason' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, $reason, $order.' is cancelled, so it must not have a cancellation reason.'];
+        yield 'cancelled for the reason end of signal validity' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, $reason, $order.' is cancelled, so its cancellation reason must not be end_of_signal_validity.'];
+        yield 'expired for the reason operator' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Partial, 40, CancellationReason::Operator, $order.' is expired, so its cancellation reason must be end_of_signal_validity.'];
     }
 
     #[DataProvider('storedCancellationStatesTheOrderNeverProduces')]
@@ -413,6 +417,7 @@ final class OrderStateTest extends TestCase
         yield 'expired with a submission start time' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason, OrderBuilder::SUBMITTED_AT];
         yield 'lapsed before its submission started' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::None, 0, null, null];
         yield 'lapsed while submitting' => [OrderStatus::Lapsed, '2026-11-10T16:00:00Z', null, ExecutionProgress::None, 0, null, OrderBuilder::SUBMITTED_AT];
+        yield 'cancelled by the operator before its submission' => [OrderStatus::Cancelled, '2026-11-09T12:00:00Z', null, ExecutionProgress::None, 0, null, null];
     }
 
     #[DataProvider('storedSubmissionStartsTheOrderProduces')]
@@ -440,7 +445,9 @@ final class OrderStateTest extends TestCase
         yield 'open without a submission start time' => [OrderStatus::Open, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, null, null, $order.' is open, so it must have a submission start time.'];
         yield 'cancelling without a submission start time' => [OrderStatus::Cancelling, null, 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason, null, $order.' is cancelling, so it must have a submission start time.'];
         yield 'filled without a submission start time' => [OrderStatus::Filled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::Complete, 98, null, null, $order.' is filled, so it must have a submission start time.'];
-        yield 'cancelled without a submission start time' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, null, null, $order.' is cancelled, so it must have a submission start time.'];
+        yield 'cancelled without a submission start time' => [OrderStatus::Cancelled, '2026-11-09T11:05:00Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, null, null, $order.' is cancelled without a submission start time, so it must not have a broker order identity.'];
+        yield 'cancelled before its submission with partial execution progress' => [OrderStatus::Cancelled, '2026-11-09T12:00:00Z', null, ExecutionProgress::Partial, 40, null, null, $order.' is cancelled without a broker order identity, so its execution progress must be none.'];
+        yield 'cancelled before its submission with a cancellation reason' => [OrderStatus::Cancelled, '2026-11-09T12:00:00Z', null, ExecutionProgress::None, 0, CancellationReason::Operator, null, $order.' is cancelled without a broker order identity, so it must not have a cancellation reason.'];
         yield 'expired without a submission start time' => [OrderStatus::Expired, '2026-11-10T16:00:05Z', 'DEMO-BROKER-ORDER-1', ExecutionProgress::None, 0, $reason, null, $order.' is expired, so it must have a submission start time.'];
         yield 'rejected without a submission start time' => [OrderStatus::Rejected, '2026-11-09T11:00:02Z', null, ExecutionProgress::None, 0, null, null, $order.' is rejected, so it must have a submission start time.'];
     }

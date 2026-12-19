@@ -522,6 +522,22 @@ final class Order
     }
 
     /**
+     * The operator's cancellation of an approved or open order.
+     */
+    public function cancel(DateTimeImmutable $validUntil, DateTimeImmutable $cancelledAt, DomainEventRecorderInterface $recorder): void
+    {
+        $this->status = OrderStatus::Cancelling;
+    }
+
+    /**
+     * Records a cancellation that the broker made on its own.
+     */
+    public function recordCancellationByBroker(ExecutedQuantity $executedQuantity, DateTimeImmutable $cancelledAt, DomainEventRecorderInterface $recorder): bool
+    {
+        return false;
+    }
+
+    /**
      * Whether the order reached a terminal status.
      */
     public function hasEnded(): bool
@@ -582,7 +598,7 @@ final class Order
         $this->executionProgress = ExecutionProgress::of($executedQuantity->units(), $this->quantity->units());
         $this->status = OrderStatus::Cancelled;
         $this->endedAt = $at;
-        $recorder->record(new OrderCancelled($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $executedQuantity, $at));
+        $recorder->record(new OrderCancelled($this->id, $this->tradeSignalId, ClientOrderId::of($this->id), $brokerOrderId, $executedQuantity, $at, null));
 
         return true;
     }
