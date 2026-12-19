@@ -37,6 +37,8 @@ use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\Res
 use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommand;
+use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommand;
 use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommand;
@@ -176,6 +178,7 @@ final class TradingServiceProvider extends ServiceProvider
         EditInvestmentConfigurationCommand::class => EditInvestmentConfigurationCommandHandler::class,
         ApproveOrderCommand::class => ApproveOrderCommandHandler::class,
         RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
+        CancelOrderCommand::class => CancelOrderCommandHandler::class,
         StartOrderSubmissionCommand::class => StartOrderSubmissionCommandHandler::class,
         RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
         RecordOrderRejectionCommand::class => RecordOrderRejectionCommandHandler::class,
