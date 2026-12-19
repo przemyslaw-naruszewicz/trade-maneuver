@@ -1,6 +1,6 @@
 ---
 id: SDLC-010
-status: draft
+status: approved
 ---
 
 # SDLC-010: Compose service and CI run for the simulated broker service
