@@ -420,6 +420,14 @@ final class Order
     {
         // Only an order the broker accepted has a broker order identity.
         $brokerOrderId = $this->brokerOrderId;
+        $open = $this->status === OrderStatus::Open && $brokerOrderId !== null;
+        if ($this->status !== OrderStatus::Approved && ! $open) {
+            throw new OrderNotCancellableException(sprintf(
+                'Only an approved or open order can be cancelled, and the order "%s" is %s.',
+                $this->id->toString(),
+                $this->status->value,
+            ));
+        }
         $this->ensureSignalValidityLastsAt($validUntil, $cancelledAt, 'cancelled');
         if ($brokerOrderId === null) {
             $this->status = OrderStatus::Cancelled;
