@@ -291,10 +291,7 @@ final class TradingServiceProvider extends ServiceProvider
                 ),
             ),
         );
-        $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);
-        $this->app->bind(SignalOutcomeRecordingQueueInterface::class, QueuedSignalOutcomeRecording::class);
-        $this->app->bind(OrderSubmissionQueueInterface::class, QueuedOrderSubmission::class);
-        $this->app->bind(OrderCancellationRequestQueueInterface::class, QueuedOrderCancellationRequest::class);
+        $this->registerQueuedSteps();
         $this->app->bind(
             TradeSignalEvaluationStoreInterface::class,
             fn ($app): TradeSignalEvaluationStore => new TradeSignalEvaluationStore($app->make(ConnectionInterface::class)),
@@ -421,6 +418,17 @@ final class TradingServiceProvider extends ServiceProvider
             ->name('trading:signal-validity-ends')
             ->everyMinute()
             ->withoutOverlapping();
+    }
+
+    /**
+     * The steps that a use case queues on Laravel's PostgreSQL queue in its own transaction.
+     */
+    private function registerQueuedSteps(): void
+    {
+        $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);
+        $this->app->bind(SignalOutcomeRecordingQueueInterface::class, QueuedSignalOutcomeRecording::class);
+        $this->app->bind(OrderSubmissionQueueInterface::class, QueuedOrderSubmission::class);
+        $this->app->bind(OrderCancellationRequestQueueInterface::class, QueuedOrderCancellationRequest::class);
     }
 
     /**
