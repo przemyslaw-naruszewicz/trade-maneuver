@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
 use Tests\Feature\Trading\Order\Support\OrderDecisions;
 use Tests\Feature\Trading\Order\Support\OrdersAwaitingApproval;
@@ -15,6 +16,7 @@ use Tests\Support\Trading\DeterministicBrokerGateway;
 use Tests\Support\Trading\DeterministicTradingSessionCalendar;
 use Tests\TestCase;
 use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommand;
+use TradeManeuver\Trading\Application\Order\Exception\OrderCancellationRefusedException;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
@@ -102,6 +104,88 @@ final class OrderCancellationTest extends TestCase
         $this->assertSame('2026-11-10 16:00:05+00', $order->ended_at);
         $this->recordQueuedSignalOutcomes();
         $this->assertSame([['outcome' => 'OrderCancelled', 'executedQuantity' => 5]], $this->signalOutcomes());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function ordersTheOperatorCannotCancel(): iterable
+    {
+        yield 'awaiting approval' => ['awaiting_approval'];
+        yield 'submitting' => ['submitting'];
+        yield 'cancelling' => ['cancelling'];
+        yield 'filled' => ['filled'];
+        yield 'rejected' => ['rejected'];
+        yield 'refused by the operator' => ['refused_by_operator'];
+        yield 'lapsed' => ['lapsed'];
+    }
+
+    #[DataProvider('ordersTheOperatorCannotCancel')]
+    public function test_the_cancellation_of_an_order_that_is_neither_approved_nor_open_is_refused_and_changes_nothing(string $status): void
+    {
+        $orderId = $this->orderThatIs($status);
+        $before = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $auditRecords = DB::table('trading_audit_records')->count();
+        $jobs = DB::table('jobs')->count();
+
+        try {
+            $this->cancel($orderId);
+            $this->fail(sprintf('The cancellation of an order that is %s was expected to be refused.', $status));
+        } catch (OrderCancellationRefusedException $refusal) {
+            $this->assertSame(sprintf('The order "%s" cannot be cancelled in its current status, so nothing changed.', $orderId), $refusal->getMessage());
+        }
+
+        $this->assertEquals($before, DB::table('trading_orders')->where('id', $orderId)->sole());
+        $this->assertSame($auditRecords, DB::table('trading_audit_records')->count(), 'A refused cancellation was expected to leave no audit record.');
+        $this->assertSame($jobs, DB::table('jobs')->count(), 'A refused cancellation was expected to queue nothing.');
+        $this->assertSame([], $this->cancellationRequestsOf($orderId, $status));
+    }
+
+    /**
+     * An order of DEMO_A in the status given, reached through the application's use cases.
+     */
+    private function orderThatIs(string $status): string
+    {
+        if (in_array($status, ['awaiting_approval', 'refused_by_operator', 'lapsed'], true)) {
+            $this->addOrder('DEMO_A', self::VALID_UNTIL, '68.00');
+            $orderId = $this->orderIdOf('DEMO_A');
+            match ($status) {
+                'refused_by_operator' => $this->refuseOrderOf('DEMO_A'),
+                'lapsed' => $this->endSignalValidity(),
+                default => null,
+            };
+        } elseif ($status === 'submitting' || $status === 'rejected') {
+            $status === 'submitting' ? $this->brokerGateway->loseNextSubmissionResponses(1) : $this->brokerGateway->rejectOrders('DEMO_A');
+            $this->addOrder('DEMO_A', self::VALID_UNTIL, '68.00');
+            $orderId = $this->orderIdOf('DEMO_A');
+            $this->approveOrderOf('DEMO_A');
+            $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
+        } else {
+            $status === 'filled' && $this->brokerGateway->fillCompletely('DEMO_A');
+            $orderId = $this->openOrderOf('DEMO_A');
+            $status === 'filled' ? $this->brokerGateway->deliverFills($this->commandBus()) : $this->endSignalValidity();
+        }
+        DB::table('jobs')->delete();
+        $this->assertSame($status, $this->statusOf($orderId));
+
+        return $orderId;
+    }
+
+    private function endSignalValidity(): void
+    {
+        $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
+        $this->signalValidityEnds();
+    }
+
+    /**
+     * @return list<string> the cancellation requests the broker received for the order after the one the end of
+     *                      signal validity made a cancelling order send
+     */
+    private function cancellationRequestsOf(string $orderId, string $status): array
+    {
+        $requests = $this->cancellationRequests();
+
+        return $status === 'cancelling' ? array_values(array_diff_key($requests, [0 => 'tm-'.$orderId])) : $requests;
     }
 
     private function commandBus(): CommandBusInterface
