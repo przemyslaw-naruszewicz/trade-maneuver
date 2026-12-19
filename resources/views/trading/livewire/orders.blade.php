@@ -124,15 +124,27 @@
                     </thead>
                     <tbody>
                         @foreach ($otherNonTerminal as $order)
+                            @php($confirmingCancellation = $order->cancelQuestion !== null && array_key_exists($order->id, $cancellations))
                             <tr wire:key="{{ $order->id }}" data-change-key="{{ $order->id }}" data-change-version="{{ $order->version }}">
                                 <td class="font-medium">{{ $order->instrumentSymbol }}<span class="note block font-normal">{{ $order->instrumentMic }}</span></td>
                                 <td><span class="status {{ $order->statusClass }}">{{ $order->status }}</span>@if ($order->statusNote !== null)<span class="note mt-1 block">{{ $order->statusNote }}</span>@endif</td>
                                 <td>{{ $order->executionProgress }}<span class="meter" aria-hidden="true">@if ($order->meterFillWidth !== null)<span class="meter-fill" style="width: {{ $order->meterFillWidth }}"></span>@endif</span></td>
                                 <td>{{ $order->limitPrice }}</td>
                                 <td>{{ $order->validUntil }}</td>
-                                {{-- The column of the mockup's cancel action, which order cancellation adds. --}}
-                                <td></td>
+                                <td>@if ($order->cancelQuestion !== null && ! $confirmingCancellation)<button class="btn btn-secondary" type="button" wire:click="openCancellation('{{ $order->id }}')" aria-label="Cancel the order for {{ $order->instrumentSymbol }}">Cancel</button>@endif</td>
                             </tr>
+                            @if ($confirmingCancellation)
+                                <tr class="inline-confirm" wire:key="cancel-{{ $order->id }}" data-cancel-confirmation>
+                                    <td colspan="6">
+                                        <p class="font-medium">{{ $order->cancelQuestion }}</p>
+                                        <p class="mt-1 text-ink-muted">{{ $order->cancelExplanation }}</p>
+                                        <div class="mt-4 flex flex-wrap items-center gap-4">
+                                            <button class="btn btn-primary" type="button" wire:click="cancel('{{ $order->id }}')">Cancel order</button>
+                                            <button class="btn btn-quiet" type="button" wire:click="close('{{ $order->id }}')">Keep order</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endif
                         @endforeach
                     </tbody>
                 </table>

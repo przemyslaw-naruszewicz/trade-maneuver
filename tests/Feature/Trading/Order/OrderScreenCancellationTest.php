@@ -7,6 +7,7 @@ namespace Tests\Feature\Trading\Order;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Component;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Feature\Trading\Operator\Support\OperatorAccounts;
@@ -115,7 +116,7 @@ final class OrderScreenCancellationTest extends TestCase
 
         $this->screen()->call('openCancellation', $demoB)->call('cancel', $demoB)
             ->assertSet('cancellations', [])
-            ->assertSeeHtml('<span class="status status-cancelling">Cancelling</span><span class="note mt-1 block">Reason: operator</span>')
+            ->assertSeeHtmlInOrder(['<span class="status status-cancelling">Cancelling</span>', '<span class="note mt-1 block">Reason: operator</span>'])
             ->assertDontSeeHtml('wire:click="openCancellation(\''.$demoB.'\')"');
 
         $this->assertSame('cancelling', $this->statusOf($demoB));
@@ -152,6 +153,9 @@ final class OrderScreenCancellationTest extends TestCase
             ->assertSeeText(Orders::UNKNOWN_ORDER);
     }
 
+    /**
+     * @return Testable<Component>
+     */
     private function screen(): Testable
     {
         return Livewire::actingAs($this->operatorModel())->test(Orders::class);
