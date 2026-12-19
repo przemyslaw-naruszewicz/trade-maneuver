@@ -158,6 +158,7 @@ This run takes a trade signal all the way to its signal outcome, locally and aga
 | `DEMO_B` | Accepted; the step fills 12 units at its first run and 4 more at its second, and leaves at least one unit open | `OrderExpired` with the partial quantity when signal validity ends |
 | `DEMO_C` | Accepted, never filled | `OrderExpired` with quantity zero when signal validity ends |
 | `DEMO_D` | Rejected on submission | `OrderRejected` |
+| `DEMO_E` | Accepted; the step fills 5 units at its first run, and the simulated broker cancels the rest on its own at its second | `OrderCancelled` with an executed quantity of 5 |
 | `DEMO_F` | Accepted, but the response to the submission is lost; the step fills it completely only at its first run after a status query has found it | `OrderFilled` after a status query |
 
 The steps below use `DEMO_A`.
@@ -216,6 +217,26 @@ During a trading session of `DEMO`, approve the `DEMO_B` and `DEMO_C` orders as 
 ```sh
 docker compose exec app php artisan demo-analytics:read-signal-outcomes
 ```
+
+### Order cancellation
+
+The operator can cancel an approved or an open order on the orders screen. The Cancel button of its row asks for confirmation first. An approved order has not reached the simulated broker, so it ends as cancelled at once with an executed quantity of zero. An open order becomes cancelling with the reason "operator", and the queue worker asks the simulated broker to cancel the rest of it. The next run of the step confirms the cancellation, and the order ends as cancelled with the units already executed, which stay executed. If the broker reports the entire quantity executed before it confirms, the order ends as filled. A failed cancellation request leaves the order cancelling, and the next run of the time event "signal validity ends" sends the request again. An order the operator cancelled ends with `OrderCancelled` even if its signal validity ends before the broker confirms.
+
+To cancel an open order, publish a trade signal for `DEMO_C` and approve its order during a trading session of `DEMO`:
+
+```sh
+docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_C
+```
+
+Once the orders screen lists the order as open, choose Cancel and then Cancel order. A few seconds later the order is cancelled with an executed quantity of 0, and `demo-analytics:read-signal-outcomes` shows `OrderCancelled`.
+
+The simulated broker can also cancel an order on its own, outside Trade Maneuver. Publish a trade signal for `DEMO_E` and approve its order during a trading session:
+
+```sh
+docker compose exec app php artisan demo-analytics:publish-trade-signal --symbol=DEMO_E
+```
+
+The first run of the step after the submission fills 5 units, and the second cancels the rest. The orders screen lists the order as cancelled with an executed quantity of 5, and `demo-analytics:read-signal-outcomes` shows `OrderCancelled` with that quantity.
 
 ### Trading sessions
 
