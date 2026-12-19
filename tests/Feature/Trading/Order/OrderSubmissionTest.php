@@ -155,7 +155,7 @@ final class OrderSubmissionTest extends TestCase
         $this->assertNull($failure, 'The time event was expected to leave the order to the other run and go on.');
         $this->assertSame(['DEMO_A'], $this->submittedSymbols());
         $this->assertSame(['DEMO_A' => 'open', 'DEMO_B' => 'approved'], DB::table('trading_orders')->orderBy('instrument_symbol')->pluck('status', 'instrument_symbol')->all());
-        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'Another run started the submission of the order at the same time, so this run leaves it to that one.'
+        $log->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'The order changed at the same time, through another run starting its submission or the operator cancelling it, so this run leaves it.'
             && $context === ['orderId' => $this->orderIdOf('DEMO_B')])->once();
     }
 

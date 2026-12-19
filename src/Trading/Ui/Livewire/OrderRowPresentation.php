@@ -6,6 +6,7 @@ namespace TradeManeuver\Trading\Ui\Livewire;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use TradeManeuver\Trading\Domain\Order\Enum\CancellationReason;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
@@ -37,16 +38,23 @@ final readonly class OrderRowPresentation
         public ?string $ended,
         // The browser marks the order when an update changes this value.
         public string $version,
+        // The question and the explanation of the cancel confirmation of an approved or open order, or null for an
+        // order the operator cannot cancel.
+        public ?string $cancelQuestion,
+        public ?string $cancelExplanation,
     ) {}
 
     /**
-     * A submitting order has the time its submission started under its status.
+     * A submitting order has the time its submission started under its status, and a cancelling order the reason of
+     * its cancellation.
      */
     public static function of(OrderOverviewReadModel $order): self
     {
-        $submissionStartedAt = $order->status === OrderStatus::Submitting->value ? $order->submission_started_at : null;
-
-        return self::withStatusNote($order, $submissionStartedAt === null ? null : sprintf('Since %s', self::utc($submissionStartedAt, self::TIME)));
+        return self::withStatusNote($order, match (OrderStatus::from($order->status)) {
+            OrderStatus::Submitting => $order->submission_started_at === null ? null : sprintf('Since %s', self::utc($order->submission_started_at, self::TIME)),
+            OrderStatus::Cancelling => self::cancellationReasonOf($order->cancellation_reason),
+            default => null,
+        });
     }
 
     /**
@@ -59,7 +67,9 @@ final readonly class OrderRowPresentation
 
     private static function withStatusNote(OrderOverviewReadModel $order, ?string $statusNote): self
     {
-        [$statusLabel, $statusClass] = self::statusOf(OrderStatus::from($order->status));
+        $status = OrderStatus::from($order->status);
+        [$statusLabel, $statusClass] = self::statusOf($status);
+        [$cancelQuestion, $cancelExplanation] = self::cancelConfirmationOf($status, $order);
         $progress = ExecutionProgress::from($order->execution_progress);
 
         return new self(
@@ -75,7 +85,39 @@ final readonly class OrderRowPresentation
             self::utc($order->valid_until),
             $order->ended_at === null ? null : self::utc($order->ended_at),
             sprintf('%s:%s:%d', $order->status, $order->execution_progress, $order->executed_quantity),
+            $cancelQuestion,
+            $cancelExplanation,
         );
+    }
+
+    /**
+     * @return array{string|null, string|null} the question and the explanation of the cancel confirmation, or nulls
+     *                                         for an order the operator cannot cancel
+     */
+    private static function cancelConfirmationOf(OrderStatus $status, OrderOverviewReadModel $order): array
+    {
+        return match ($status) {
+            OrderStatus::Approved => [
+                sprintf('Cancel the approved order for %s?', $order->instrument_symbol),
+                'It has not been submitted, so it never reaches the broker.',
+            ],
+            OrderStatus::Open => [
+                sprintf('Cancel the open order for %s?', $order->instrument_symbol),
+                $order->executed_quantity === 0
+                    ? 'Trade Maneuver requests cancellation at the broker.'
+                    : sprintf('Trade Maneuver requests cancellation at the broker. %d of %d are already executed and stay executed.', $order->executed_quantity, $order->quantity),
+            ],
+            default => [null, null],
+        };
+    }
+
+    private static function cancellationReasonOf(?string $reason): ?string
+    {
+        return match (CancellationReason::tryFrom((string) $reason)) {
+            CancellationReason::Operator => 'Reason: operator',
+            CancellationReason::EndOfSignalValidity => 'Reason: end of signal validity',
+            null => null,
+        };
     }
 
     /**

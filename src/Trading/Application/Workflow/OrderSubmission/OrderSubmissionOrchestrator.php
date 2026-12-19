@@ -81,8 +81,8 @@ final readonly class OrderSubmissionOrchestrator
         try {
             $this->submitDuringTradingSession($orderId);
         } catch (OrderChangedConcurrentlyException) {
-            // The order's queued submission started it at the same moment, and that run submits it.
-            $this->logger->info('Another run started the submission of the order at the same time, so this run leaves it to that one.', ['orderId' => $orderId->toString()]);
+            // The order's queued submission started it at the same moment, or the operator cancelled it.
+            $this->logger->info('The order changed at the same time, through another run starting its submission or the operator cancelling it, so this run leaves it.', ['orderId' => $orderId->toString()]);
         }
     }
 

@@ -355,6 +355,10 @@
         @apply pr-0 text-right;
     }
 
+    .data-table .inline-confirm td:last-child {
+        @apply bg-sunken p-5 text-left;
+    }
+
     /* Execution progress */
     .meter {
         @apply mt-2 block h-1 w-32 bg-line;

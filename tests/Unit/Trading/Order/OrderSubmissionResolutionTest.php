@@ -11,7 +11,6 @@ use Tests\Unit\Trading\Order\Support\OrderBuilder;
 use Tests\Unit\Trading\Support\TestDomainEventRecorder;
 use Tests\Unit\Trading\TradeSignal\Support\TradeSignalBuilder;
 use TradeManeuver\Trading\Domain\Order\Enum\ExecutionProgress;
-use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\Enum\OrderStatus;
 use TradeManeuver\Trading\Domain\Order\Event\OrderAccepted;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCancelled;
@@ -19,6 +18,7 @@ use TradeManeuver\Trading\Domain\Order\Event\OrderFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderLapsed;
 use TradeManeuver\Trading\Domain\Order\Event\OrderPartlyFilled;
 use TradeManeuver\Trading\Domain\Order\Event\OrderRejected;
+use TradeManeuver\Trading\Domain\Order\Exception\InvalidOrderValueException;
 use TradeManeuver\Trading\Domain\Order\ValueObject\BrokerOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\ExecutedQuantity;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderRejection;
@@ -206,8 +206,8 @@ final class OrderSubmissionResolutionTest extends TestCase
         $this->assertInstanceOf(OrderCancelled::class, $cancelled);
         $this->assertSame(OrderBuilder::ID, $cancelled->id->toString());
         $this->assertSame(TradeSignalBuilder::ID, $cancelled->tradeSignalId->toString());
-        $this->assertSame('tm-'.OrderBuilder::ID, $cancelled->clientOrderId->toString());
-        $this->assertSame(self::BROKER_ORDER_ID, $cancelled->brokerOrderId->toString());
+        $this->assertSame('tm-'.OrderBuilder::ID, $cancelled->clientOrderId?->toString());
+        $this->assertSame(self::BROKER_ORDER_ID, $cancelled->brokerOrderId?->toString());
         $this->assertSame(5, $cancelled->executedQuantity->units());
         $this->assertSame(self::RESOLVED_AT, $cancelled->cancelledAt->format('Y-m-d\TH:i:s.u\Z'));
     }

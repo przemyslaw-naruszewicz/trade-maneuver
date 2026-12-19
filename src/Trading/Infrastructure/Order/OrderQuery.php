@@ -62,6 +62,22 @@ final class OrderQuery implements OrderQueryInterface
         return $orders;
     }
 
+    public function cancellingWithSignalValidityLastingAt(DateTimeImmutable $at): array
+    {
+        $orders = [];
+        $ids = OrderOverviewReadModel::query()
+            ->where('status', OrderStatus::Cancelling)
+            ->where('valid_until', '>', $at->format(self::TIME_FORMAT))
+            ->orderBy('valid_until')
+            ->orderBy('id')
+            ->pluck('id');
+        foreach ($ids as $id) {
+            $orders[] = new OrderId((string) $id);
+        }
+
+        return $orders;
+    }
+
     /**
      * @param  Builder<OrderOverviewReadModel>  $query
      * @return list<OrderDto>

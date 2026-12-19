@@ -15,8 +15,9 @@ use TradeManeuver\Trading\Domain\TradeSignal\ValueObject\InstrumentListing;
 
 /**
  * The operations Trade Maneuver performs at the broker. The broker reports fills through the application command
- * `RecordOrderFillCommand` and the cancellations it confirms through `RecordOrderCancellationCommand`, which any broker
- * gateway adapter sends through the command bus.
+ * `RecordOrderFillCommand`, the cancellations it confirms through `RecordOrderCancellationCommand`, and the
+ * cancellations it makes on its own through `RecordOrderCancellationByBrokerCommand`, which any broker gateway adapter
+ * sends through the command bus.
  */
 interface BrokerGatewayInterface
 {

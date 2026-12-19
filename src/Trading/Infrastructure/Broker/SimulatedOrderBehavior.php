@@ -30,4 +30,10 @@ enum SimulatedOrderBehavior: string
      * filled at the order's limit price only at the first step after a status query has found the order.
      */
     case LoseSubmissionResponse = 'lose_submission_response';
+
+    /**
+     * Accepted, then filled by 5 units at the first step, capped so that at least one unit stays open, and cancelled
+     * by the broker on its own at the second step, outside Trade Maneuver.
+     */
+    case FillPartlyThenCancel = 'fill_partly_then_cancel';
 }

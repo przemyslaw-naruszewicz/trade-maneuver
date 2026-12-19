@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Trading\CapturingCommandBus;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellationByBroker\RecordOrderCancellationByBrokerCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
@@ -306,6 +307,39 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
         $this->assertEquals([new RecordOrderCancellationCommand($clientOrderId, ExecutedQuantity::of($executedQuantity))], $confirmations, 'The cancellation was expected to be confirmed once.');
     }
 
+    public function test_the_shipped_catalogue_fills_an_order_for_demo_e_by_5_units_at_the_first_step_and_cancels_the_remainder_on_its_own_at_the_second(): void
+    {
+        $gateway = $this->gateway();
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_E', 14));
+
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->assertSame([5, 'open', '10.38'], self::simulatedOrder());
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->assertSame([5, 'cancelled', '10.38'], self::simulatedOrder());
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertEquals([
+            new RecordOrderFillCommand($clientOrderId, ExecutedQuantity::of(5)),
+            new RecordOrderCancellationByBrokerCommand($clientOrderId, ExecutedQuantity::of(5)),
+        ], $commandBus->commands, 'The fill and the cancellation were expected to be delivered once each.');
+    }
+
+    public function test_an_order_for_demo_e_of_one_unit_is_never_filled_but_still_cancelled_by_the_broker_on_its_own(): void
+    {
+        $gateway = $this->gateway();
+        $commandBus = new CapturingCommandBus;
+        $clientOrderId = ClientOrderId::of(new OrderId(self::FIRST_ORDER_ID));
+        $gateway->submitOrder(self::submissionOf(self::FIRST_ORDER_ID, 'DEMO_E', 1));
+
+        $this->deliverBrokerReports($gateway, $commandBus);
+        $this->deliverBrokerReports($gateway, $commandBus);
+
+        $this->assertSame([0, 'cancelled', null], self::simulatedOrder());
+        $this->assertEquals([new RecordOrderCancellationByBrokerCommand($clientOrderId, ExecutedQuantity::none())], $commandBus->commands);
+    }
+
     public function test_a_cancellation_whose_confirmation_failed_is_confirmed_by_the_next_step_and_does_not_hold_up_the_other_confirmations(): void
     {
         $gateway = $this->gateway();
@@ -337,7 +371,7 @@ final class SimulatedBrokerTest extends BrokerGatewayContractTestCase
     public function test_a_catalogue_entry_with_an_unknown_behavior_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, fill_partly, never_fill, reject, lose_submission_response.');
+        $this->expectExceptionMessage('The "behavior" of an entry in trading.simulated_broker.instruments must be one of: fill_completely, fill_partly, never_fill, reject, lose_submission_response, fill_partly_then_cancel.');
 
         $this->simulatedBrokerWith([['symbol' => 'DEMO_A', 'exchange' => 'DEMO', 'quote_currency' => 'EUR', 'available' => true, 'behavior' => 'DEMO_X']]);
     }

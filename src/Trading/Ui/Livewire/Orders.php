@@ -13,8 +13,10 @@ use Livewire\Component;
 use Livewire\WithPagination;
 use Psr\Clock\ClockInterface;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
+use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Order\Exception\OrderAlreadyDecidedException;
+use TradeManeuver\Trading\Application\Order\Exception\OrderCancellationRefusedException;
 use TradeManeuver\Trading\Application\Order\Exception\UnknownOrderException;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
@@ -27,8 +29,9 @@ use TradeManeuver\Trading\Infrastructure\Order\ReadModel\OrderOverviewReadModel;
 
 /**
  * The orders screen: the orders awaiting approval with their approve and refuse forms, then the other non-terminal
- * orders and the terminal ones. The open forms and what the operator typed in them are the component's state, so an
- * update keeps them while the lists around them change. An update closes the form of an order that lapsed because its
+ * orders, an approved or open one with its cancel confirmation, and the terminal ones. The open forms and confirmations
+ * and what the operator typed in them are the component's state, so an update keeps them while the lists around them
+ * change. An update closes the form of an order that lapsed because its
  * signal validity ended, and says so.
  */
 #[Layout('trading.components.layouts.panel')]
@@ -49,6 +52,10 @@ final class Orders extends Component
 
     public const string SIGNAL_VALIDITY_ENDED = 'The signal validity of this order has ended, so it can no longer be approved. Nothing changed.';
 
+    public const string CANCELLATION_REFUSED = 'This order can no longer be cancelled, so nothing changed. The list below shows its current status.';
+
+    public const string CANCELLATION_SIGNAL_VALIDITY_ENDED = 'The signal validity of this order has ended, so it can no longer be cancelled. Nothing changed.';
+
     public const string ZERO_QUANTITY = 'This limit price leaves a quantity of zero, so the order stays awaiting approval. Enter a lower limit price.';
 
     public const string INVALID_LIMIT_PRICE = 'Enter a limit price greater than zero in the order currency, with at most two decimal places.';
@@ -58,6 +65,9 @@ final class Orders extends Component
 
     /** @var array<string, string> the note typed in each open refuse form, by order */
     public array $refusals = [];
+
+    /** @var array<string, true> the orders whose cancel confirmation is open */
+    public array $cancellations = [];
 
     /** The message about the last decision that changed nothing, if any. */
     public ?string $notice = null;
@@ -78,7 +88,7 @@ final class Orders extends Component
 
     public function close(string $orderId): void
     {
-        unset($this->approvals[$orderId], $this->refusals[$orderId]);
+        unset($this->approvals[$orderId], $this->refusals[$orderId], $this->cancellations[$orderId]);
         $this->resetErrorBag('approvals.'.$orderId);
     }
 
@@ -125,6 +135,30 @@ final class Orders extends Component
             $commandBus->dispatch(new RefuseOrderCommand($orderId, $this->operatorId(), $note === '' ? null : $note));
         } catch (OrderAlreadyDecidedException) {
             $this->notice = $this->alreadyDecidedNoticeOf($orderId);
+        } catch (UnknownOrderException) {
+            $this->notice = self::UNKNOWN_ORDER;
+        }
+        $this->close($orderId);
+    }
+
+    public function openCancellation(string $orderId): void
+    {
+        $this->cancellations[$orderId] = true;
+        $this->notice = null;
+    }
+
+    public function cancel(string $orderId, CommandBusInterface $commandBus): void
+    {
+        if (! array_key_exists($orderId, $this->cancellations)) {
+            return;
+        }
+
+        try {
+            $commandBus->dispatch(new CancelOrderCommand($orderId, $this->operatorId()));
+        } catch (OrderCancellationRefusedException) {
+            $this->notice = self::CANCELLATION_REFUSED;
+        } catch (SignalValidityEndedException) {
+            $this->notice = self::CANCELLATION_SIGNAL_VALIDITY_ENDED;
         } catch (UnknownOrderException) {
             $this->notice = self::UNKNOWN_ORDER;
         }

@@ -37,12 +37,16 @@ use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\Res
 use TradeManeuver\Trading\Application\Operator\Command\ResetOperatorPassword\ResetOperatorPasswordCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommand;
+use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommand;
 use TradeManeuver\Trading\Application\Order\Command\EndOrderSignalValidity\EndOrderSignalValidityCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderAcceptance\RecordOrderAcceptanceCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellation\RecordOrderCancellationCommandHandler;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellationByBroker\RecordOrderCancellationByBrokerCommand;
+use TradeManeuver\Trading\Application\Order\Command\RecordOrderCancellationByBroker\RecordOrderCancellationByBrokerCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommand;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderFill\RecordOrderFillCommandHandler;
 use TradeManeuver\Trading\Application\Order\Command\RecordOrderRejection\RecordOrderRejectionCommand;
@@ -74,6 +78,7 @@ use TradeManeuver\Trading\Application\Port\CommandInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\InboxInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
+use TradeManeuver\Trading\Application\Port\OrderCancellationRequestQueueInterface;
 use TradeManeuver\Trading\Application\Port\OrderSubmissionQueueInterface;
 use TradeManeuver\Trading\Application\Port\PasswordHasherInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
@@ -134,6 +139,7 @@ use TradeManeuver\Trading\Infrastructure\InvestmentConfiguration\InvestmentConfi
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
 use TradeManeuver\Trading\Infrastructure\Messaging\Inbox\PostgresInbox;
 use TradeManeuver\Trading\Infrastructure\Messaging\InMemoryDomainEventRecorder;
+use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedOrderCancellationRequest;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedOrderSubmission;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedSignalOutcomeRecording;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedTradeSignalEvaluation;
@@ -176,12 +182,14 @@ final class TradingServiceProvider extends ServiceProvider
         EditInvestmentConfigurationCommand::class => EditInvestmentConfigurationCommandHandler::class,
         ApproveOrderCommand::class => ApproveOrderCommandHandler::class,
         RefuseOrderCommand::class => RefuseOrderCommandHandler::class,
+        CancelOrderCommand::class => CancelOrderCommandHandler::class,
         StartOrderSubmissionCommand::class => StartOrderSubmissionCommandHandler::class,
         RecordOrderAcceptanceCommand::class => RecordOrderAcceptanceCommandHandler::class,
         RecordOrderRejectionCommand::class => RecordOrderRejectionCommandHandler::class,
         RecordOrderFillCommand::class => RecordOrderFillCommandHandler::class,
         EndOrderSignalValidityCommand::class => EndOrderSignalValidityCommandHandler::class,
         RecordOrderCancellationCommand::class => RecordOrderCancellationCommandHandler::class,
+        RecordOrderCancellationByBrokerCommand::class => RecordOrderCancellationByBrokerCommandHandler::class,
         RecordOrderStatusAtBrokerCommand::class => RecordOrderStatusAtBrokerCommandHandler::class,
         SetAsideTradeSignalMessageCommand::class => SetAsideTradeSignalMessageCommandHandler::class,
         ReceiveTradeSignalCommand::class => ReceiveTradeSignalCommandHandler::class,
@@ -283,9 +291,7 @@ final class TradingServiceProvider extends ServiceProvider
                 ),
             ),
         );
-        $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);
-        $this->app->bind(SignalOutcomeRecordingQueueInterface::class, QueuedSignalOutcomeRecording::class);
-        $this->app->bind(OrderSubmissionQueueInterface::class, QueuedOrderSubmission::class);
+        $this->registerQueuedSteps();
         $this->app->bind(
             TradeSignalEvaluationStoreInterface::class,
             fn ($app): TradeSignalEvaluationStore => new TradeSignalEvaluationStore($app->make(ConnectionInterface::class)),
@@ -412,6 +418,17 @@ final class TradingServiceProvider extends ServiceProvider
             ->name('trading:signal-validity-ends')
             ->everyMinute()
             ->withoutOverlapping();
+    }
+
+    /**
+     * The steps that a use case queues on Laravel's PostgreSQL queue in its own transaction.
+     */
+    private function registerQueuedSteps(): void
+    {
+        $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);
+        $this->app->bind(SignalOutcomeRecordingQueueInterface::class, QueuedSignalOutcomeRecording::class);
+        $this->app->bind(OrderSubmissionQueueInterface::class, QueuedOrderSubmission::class);
+        $this->app->bind(OrderCancellationRequestQueueInterface::class, QueuedOrderCancellationRequest::class);
     }
 
     /**

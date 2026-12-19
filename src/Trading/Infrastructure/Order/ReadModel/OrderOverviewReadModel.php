@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $trade_signal_id
  * @property string|null $ended_at
  * @property string|null $submission_started_at
+ * @property string|null $cancellation_reason
  * @property string $instrument_symbol
  * @property string $instrument_mic
  * @property string $direction

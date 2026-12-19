@@ -11,8 +11,9 @@ use TradeManeuver\Trading\Application\Port\AuditTrailInterface;
 use TradeManeuver\Trading\Domain\Order\Event\OrderCancelled;
 
 /**
- * Audits and logs the cancellation by the broker that ends an order, with the executed quantity and the identifier
- * chain from its trade signal to the broker order identity.
+ * Audits and logs the cancellation that ends an order, with the executed quantity, the reason Trade Maneuver had for
+ * it, if any, and the identifier chain from its trade signal to the broker order identity. An order the operator
+ * cancelled before its submission never reached the broker, so its chain ends at the order.
  */
 final readonly class OrderCancelledAuditHandler
 {
@@ -23,18 +24,27 @@ final readonly class OrderCancelledAuditHandler
 
     public function handle(OrderCancelled $event, AuditContext $context): void
     {
+        $brokerIds = [];
+        if ($event->clientOrderId !== null) {
+            $brokerIds['clientOrderId'] = $event->clientOrderId->toString();
+        }
+        if ($event->brokerOrderId !== null) {
+            $brokerIds['brokerOrderId'] = $event->brokerOrderId->toString();
+        }
+        $reason = $event->reason === null ? [] : ['reason' => $event->reason->value];
+        $executedQuantity = $event->executedQuantity->units();
         $this->auditTrail->record(new AuditRecordDto($context->actor, $event->cancelledAt, 'order', $event->id->toString(), 'cancelled', [
             'tradeSignalId' => $event->tradeSignalId->toString(),
-            'clientOrderId' => $event->clientOrderId->toString(),
-            'brokerOrderId' => $event->brokerOrderId->toString(),
-            'executedQuantity' => (string) $event->executedQuantity->units(),
+            ...$brokerIds,
+            'executedQuantity' => (string) $executedQuantity,
+            ...$reason,
         ]));
-        $this->logger->info('The broker cancelled an order on its own.', [
+        $this->logger->info($event->reason === null ? 'The broker cancelled an order on its own.' : 'An order ended as cancelled.', [
             'signalId' => $event->tradeSignalId->toString(),
             'orderId' => $event->id->toString(),
-            'clientOrderId' => $event->clientOrderId->toString(),
-            'brokerOrderId' => $event->brokerOrderId->toString(),
-            'executedQuantity' => $event->executedQuantity->units(),
+            ...$brokerIds,
+            'executedQuantity' => $executedQuantity,
+            ...$reason,
         ]);
     }
 }
