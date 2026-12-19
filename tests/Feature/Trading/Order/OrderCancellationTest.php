@@ -74,6 +74,36 @@ final class OrderCancellationTest extends TestCase
         $this->assertSame([['outcome' => 'OrderFilled', 'executedQuantity' => 14]], $this->signalOutcomes());
     }
 
+    public function test_signal_validity_ending_during_an_operator_cancellation_still_ends_with_order_cancelled(): void
+    {
+        $this->brokerGateway->fillInParts('DEMO_A', 5);
+        $orderId = $this->openOrderOf('DEMO_A');
+        $this->brokerGateway->deliverFills($this->commandBus());
+        $this->brokerGateway->timeOutNextCancellations(1);
+
+        $this->cancel($orderId);
+        $this->runQueuedCancellationRequests();
+        $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
+        $this->signalValidityEnds();
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('cancelling', $order->status);
+        $this->assertSame('operator', $order->cancellation_reason, 'The reason recorded when the cancellation was requested was expected to stay.');
+        $this->assertSame(['tm-'.$orderId, 'tm-'.$orderId], $this->cancellationRequests(), 'The end of signal validity was expected to request the cancellation that timed out again.');
+        $this->assertSame(0, DB::table('trading_audit_records')->where('entity_id', $orderId)->where('action', 'cancellation_started')->where('actor', 'trade-maneuver')->count(), 'The end of signal validity was expected not to start another cancellation.');
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-10T16:00:05Z'));
+        $this->brokerGateway->confirmCancellations($this->commandBus());
+
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('cancelled', $order->status);
+        $this->assertSame('partial', $order->execution_progress);
+        $this->assertSame(5, $order->executed_quantity);
+        $this->assertSame('2026-11-10 16:00:05+00', $order->ended_at);
+        $this->recordQueuedSignalOutcomes();
+        $this->assertSame([['outcome' => 'OrderCancelled', 'executedQuantity' => 5]], $this->signalOutcomes());
+    }
+
     private function commandBus(): CommandBusInterface
     {
         return $this->app->make(CommandBusInterface::class);
@@ -160,6 +190,19 @@ final class OrderCancellationTest extends TestCase
         }
 
         return $outcomes;
+    }
+
+    /**
+     * @return list<string> the client order identities of the cancellation requests the broker received, in order
+     */
+    private function cancellationRequests(): array
+    {
+        $requests = [];
+        foreach ($this->brokerGateway->cancellationRequests() as $clientOrderId) {
+            $requests[] = $clientOrderId->toString();
+        }
+
+        return $requests;
     }
 
     private function statusOf(string $orderId): string
