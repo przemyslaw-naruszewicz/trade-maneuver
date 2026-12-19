@@ -106,6 +106,27 @@ final class OrderCancellationTest extends TestCase
         $this->assertSame([['outcome' => 'OrderCancelled', 'executedQuantity' => 5]], $this->signalOutcomes());
     }
 
+    public function test_a_failed_cancellation_request_leaves_the_order_cancelling_and_the_next_run_of_the_time_event_requests_it_again(): void
+    {
+        $orderId = $this->openOrderOf('DEMO_A');
+        $this->brokerGateway->timeOutNextCancellations(1);
+
+        $this->cancel($orderId);
+        $this->runQueuedCancellationRequests();
+        $this->brokerGateway->confirmCancellations($this->commandBus());
+
+        $this->assertSame('cancelling', $this->statusOf($orderId), 'Trade Maneuver was expected not to assume a cancellation the broker did not confirm.');
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-09T11:01:00Z'));
+        $this->signalValidityEnds();
+        $this->brokerGateway->confirmCancellations($this->commandBus());
+
+        $this->assertSame(['tm-'.$orderId, 'tm-'.$orderId], $this->cancellationRequests(), 'The next run was expected to request the cancellation again before the signal validity ends.');
+        $order = DB::table('trading_orders')->where('id', $orderId)->sole();
+        $this->assertSame('cancelled', $order->status);
+        $this->assertSame('2026-11-09 11:01:00+00', $order->ended_at);
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
