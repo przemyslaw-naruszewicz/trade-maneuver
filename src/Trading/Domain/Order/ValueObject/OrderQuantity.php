@@ -29,4 +29,19 @@ final readonly class OrderQuantity
     {
         return $this->units;
     }
+
+    /**
+     * @throws InvalidOrderValueException when the executed quantity exceeds this quantity of the order
+     */
+    public function ensureCovers(ExecutedQuantity $executedQuantity, OrderId $orderId): void
+    {
+        if ($executedQuantity->units() > $this->units) {
+            throw new InvalidOrderValueException(sprintf(
+                'The executed quantity %d exceeds the quantity %d of the order "%s".',
+                $executedQuantity->units(),
+                $this->units,
+                $orderId->toString(),
+            ));
+        }
+    }
 }
