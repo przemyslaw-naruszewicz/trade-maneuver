@@ -184,7 +184,7 @@ final class BrowserTestOrderSeederTest extends TestCase
         $this->assertSame(['DEMO_A', '11.05', 'none'], [$approved->instrument_symbol, $approved->limit_price, $approved->execution_progress]);
         $this->assertFalse($this->app->make(TradingSessionCalendarInterface::class)->isOpen(new Mic('DEMO'), CarbonImmutable::now()), 'The seeder was expected to leave the configured calendar in place.');
         $this->assertSame(
-            ['approved DEMO_A', 'expired DEMO_B', 'filled DEMO_A', 'lapsed DEMO_A', 'open DEMO_B', 'open DEMO_C', 'rejected DEMO_D', 'submitting DEMO_F'],
+            ['approved DEMO_A', 'cancelled DEMO_E', 'cancelling DEMO_E', 'expired DEMO_B', 'filled DEMO_A', 'lapsed DEMO_A', 'open DEMO_B', 'open DEMO_C', 'rejected DEMO_D', 'submitting DEMO_F'],
             OrderOverviewReadModel::query()->whereNotIn('status', ['awaiting_approval', 'refused_by_operator'])->orderBy('status')->orderBy('instrument_symbol')->get()
                 ->map(fn (OrderOverviewReadModel $order): string => $order->status.' '.$order->instrument_symbol)->all(),
         );
@@ -198,7 +198,7 @@ final class BrowserTestOrderSeederTest extends TestCase
         foreach ($screen->querySelectorAll('#non-terminal-orders + * tbody td:nth-child(2)') as $cell) {
             $statuses[] = [$cell->querySelector('.status')?->textContent, $cell->querySelector('.note')?->textContent];
         }
-        $this->assertSame([['Submitting', 'Since 10:00:00 UTC'], ['Open', null], ['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
+        $this->assertSame([['Submitting', 'Since 10:00:00 UTC'], ['Open', null], ['Cancelling', 'Reason: operator'], ['Open', null], ['Approved', 'Waiting for a trading session']], $statuses);
     }
 
     public function test_the_seeder_creates_the_expired_demo_b_order_the_lapsed_demo_a_order_and_the_open_demo_c_order_of_the_orders_mockup(): void
@@ -223,7 +223,36 @@ final class BrowserTestOrderSeederTest extends TestCase
             $this->assertSame('demo-analytics', $order->analytics_application);
             $this->assertSame('200.00', $order->order_amount);
         }
-        $this->assertSame(['DEMO_F', 'DEMO_B', 'DEMO_C', 'DEMO_A'], OrderOverviewReadModel::otherNonTerminal()->pluck('instrument_symbol')->all(), 'The non-terminal orders were expected in the order of the mockup.');
+        $this->assertSame(['DEMO_F', 'DEMO_B', 'DEMO_E', 'DEMO_C', 'DEMO_A'], OrderOverviewReadModel::otherNonTerminal()->pluck('instrument_symbol')->all(), 'The non-terminal orders were expected in the order of the mockup.');
+    }
+
+    public function test_the_seeder_creates_the_demo_e_order_the_operator_cancels_while_open_and_the_one_the_simulated_broker_cancels_on_its_own(): void
+    {
+        $this->seed(BrowserTestOrderSeeder::class);
+
+        $cancellingOrders = OrderOverviewReadModel::otherNonTerminal()->where('status', 'cancelling')->get();
+        $this->assertCount(1, $cancellingOrders, 'One cancelling order was expected.');
+        $cancelling = $cancellingOrders->firstOrFail();
+        $this->assertSame(
+            ['DEMO_E', 'DEMO', '14.05', 'EUR', 14, 'partial', 5, 'operator', null],
+            [$cancelling->instrument_symbol, $cancelling->instrument_mic, $cancelling->limit_price, $cancelling->currency, $cancelling->quantity, $cancelling->execution_progress, $cancelling->executed_quantity, $cancelling->cancellation_reason, $cancelling->ended_at],
+        );
+        $this->assertNull(DB::table('trading_trade_signals')->where('id', $cancelling->trade_signal_id)->value('outcome'));
+        $this->assertSame(['open', 5], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$cancelling->id)->first(['status', 'executed_quantity'])), 'No step of the simulated broker was expected to reach the order after the operator cancelled it.');
+        $this->assertSame(1, DB::table('jobs')->where('payload', 'like', '%RequestOrderCancellationJob%')->count(), 'The cancellation request was expected to stay queued, as no queue worker runs in the e2e environment.');
+
+        $cancelledOrders = OrderOverviewReadModel::terminal()->where('status', 'cancelled')->get();
+        $this->assertCount(1, $cancelledOrders, 'One cancelled order was expected.');
+        $cancelled = $cancelledOrders->firstOrFail();
+        $this->assertSame(
+            ['DEMO_E', 'DEMO', '14.20', 'EUR', 14, 'partial', 5, null],
+            [$cancelled->instrument_symbol, $cancelled->instrument_mic, $cancelled->limit_price, $cancelled->currency, $cancelled->quantity, $cancelled->execution_progress, $cancelled->executed_quantity, $cancelled->cancellation_reason],
+        );
+        $this->assertSame(['OrderCancelled', 5], array_values((array) DB::table('trading_trade_signals')->where('id', $cancelled->trade_signal_id)->first(['outcome', 'outcome_executed_quantity'])));
+        $this->assertSame(['cancelled', 5], array_values((array) DB::connection(SimulatedBroker::CONNECTION)->table('simulated_broker_orders')->where('client_order_id', 'tm-'.$cancelled->id)->first(['status', 'executed_quantity'])));
+        foreach ([$cancelling, $cancelled] as $order) {
+            $this->assertSame(['demo-analytics', '200.00'], [$order->analytics_application, $order->order_amount]);
+        }
     }
 
     public function test_the_seeder_creates_the_submitting_demo_f_order_of_the_orders_mockup_whose_submission_response_the_simulated_broker_lost(): void
