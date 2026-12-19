@@ -49,6 +49,10 @@ final class Orders extends Component
 
     public const string SIGNAL_VALIDITY_ENDED = 'The signal validity of this order has ended, so it can no longer be approved. Nothing changed.';
 
+    public const string CANCELLATION_REFUSED = 'This order can no longer be cancelled, so nothing changed. The list below shows its current status.';
+
+    public const string CANCELLATION_SIGNAL_VALIDITY_ENDED = 'The signal validity of this order has ended, so it can no longer be cancelled. Nothing changed.';
+
     public const string ZERO_QUANTITY = 'This limit price leaves a quantity of zero, so the order stays awaiting approval. Enter a lower limit price.';
 
     public const string INVALID_LIMIT_PRICE = 'Enter a limit price greater than zero in the order currency, with at most two decimal places.';
