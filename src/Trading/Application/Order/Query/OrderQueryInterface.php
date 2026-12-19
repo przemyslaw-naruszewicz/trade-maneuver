@@ -39,6 +39,14 @@ interface OrderQueryInterface
     public function withSignalValidityEndedAt(DateTimeImmutable $at): array;
 
     /**
+     * The cancelling orders whose signal validity has not ended at the time, those the operator cancelled, whose
+     * cancellation the broker has not confirmed yet.
+     *
+     * @return list<OrderId>
+     */
+    public function cancellingWithSignalValidityLastingAt(DateTimeImmutable $at): array;
+
+    /**
      * The submitting orders whose submission started at or before the time, the earliest first.
      *
      * @return list<OrderDto>

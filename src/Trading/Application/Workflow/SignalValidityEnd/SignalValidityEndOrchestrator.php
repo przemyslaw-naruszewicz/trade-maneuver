@@ -21,7 +21,8 @@ use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
  * submitted lapses, and an open order becomes cancelling. The broker then receives the cancellation request with no
  * lock held. A cancelling order's request is sent again on every run until the broker confirms the cancellation, so a
  * request the broker did not confirm, such as one that timed out, is retried; a repeated request changes nothing at the
- * broker.
+ * broker. Each run also requests again the cancellation of every order the operator cancelled whose signal validity
+ * lasts, until the broker confirms it.
  */
 final readonly class SignalValidityEndOrchestrator
 {
@@ -35,8 +36,12 @@ final readonly class SignalValidityEndOrchestrator
 
     public function endSignalValidityOfOrders(): void
     {
-        foreach ($this->orders->withSignalValidityEndedAt($this->clock->now()) as $orderId) {
+        $now = $this->clock->now();
+        foreach ($this->orders->withSignalValidityEndedAt($now) as $orderId) {
             $this->endSignalValidityOf($orderId);
+        }
+        foreach ($this->orders->cancellingWithSignalValidityLastingAt($now) as $orderId) {
+            $this->requestCancellation(ClientOrderId::of($orderId));
         }
     }
 
