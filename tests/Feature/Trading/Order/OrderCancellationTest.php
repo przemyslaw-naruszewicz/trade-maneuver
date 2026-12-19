@@ -205,6 +205,8 @@ final class OrderCancellationTest extends TestCase
         yield 'rejected' => ['rejected'];
         yield 'refused by the operator' => ['refused_by_operator'];
         yield 'lapsed' => ['lapsed'];
+        yield 'expired' => ['expired'];
+        yield 'cancelled' => ['cancelled'];
     }
 
     #[DataProvider('ordersTheOperatorCannotCancel')]
@@ -242,6 +244,8 @@ final class OrderCancellationTest extends TestCase
             'rejected' => $this->submitWith(fn () => $this->brokerGateway->rejectOrders('DEMO_A'), $orderId),
             'filled' => $this->submitWith(fn () => $this->brokerGateway->fillCompletely('DEMO_A'), $orderId, fn () => $this->brokerGateway->deliverFills($this->commandBus())),
             'cancelling' => $this->submitWith(fn () => null, $orderId, fn () => $this->endSignalValidity()),
+            'expired' => $this->submitWith(fn () => null, $orderId, $this->endSignalValidityAndConfirmTheCancellation(...)),
+            'cancelled' => $this->cancelApprovedOrderOf('DEMO_A', $orderId),
             default => null,
         };
         DB::table('jobs')->delete();
@@ -263,6 +267,18 @@ final class OrderCancellationTest extends TestCase
         }
     }
 
+    private function endSignalValidityAndConfirmTheCancellation(): void
+    {
+        $this->endSignalValidity();
+        $this->brokerGateway->confirmCancellations($this->commandBus());
+    }
+
+    private function cancelApprovedOrderOf(string $symbol, string $orderId): void
+    {
+        $this->approveOrderOf($symbol);
+        $this->cancel($orderId);
+    }
+
     private function endSignalValidity(): void
     {
         $this->travelTo(CarbonImmutable::parse(self::VALID_UNTIL));
@@ -271,13 +287,13 @@ final class OrderCancellationTest extends TestCase
 
     /**
      * @return list<string> the cancellation requests the broker received for the order after the one the end of
-     *                      signal validity made a cancelling order send
+     *                      signal validity made a cancelling or an expired order send
      */
     private function cancellationRequestsOf(string $orderId, string $status): array
     {
         $requests = $this->cancellationRequests();
 
-        return $status === 'cancelling' ? array_values(array_diff_key($requests, [0 => 'tm-'.$orderId])) : $requests;
+        return in_array($status, ['cancelling', 'expired'], true) ? array_values(array_diff_key($requests, [0 => 'tm-'.$orderId])) : $requests;
     }
 
     private function commandBus(): CommandBusInterface
