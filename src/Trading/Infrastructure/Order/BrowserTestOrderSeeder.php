@@ -14,6 +14,7 @@ use Psr\Clock\ClockInterface;
 use RuntimeException;
 use TradeManeuver\Trading\Application\InvestmentConfiguration\Command\CreateInvestmentConfiguration\CreateInvestmentConfigurationCommand;
 use TradeManeuver\Trading\Application\Order\Command\ApproveOrder\ApproveOrderCommand;
+use TradeManeuver\Trading\Application\Order\Command\CancelOrder\CancelOrderCommand;
 use TradeManeuver\Trading\Application\Order\Command\RefuseOrder\RefuseOrderCommand;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\TradingSessionCalendarInterface;
@@ -37,7 +38,9 @@ use TradeManeuver\Trading\Infrastructure\Order\Eloquent\OrderModel;
  * orders of two further trade signals that the browser-test operator approves and refuses, the orders of three more
  * that the operator approves and the simulated broker fills completely, rejects, and fills partly, an order that the
  * simulated broker never fills, an order whose submission response the simulated broker loses, so that it stays
- * submitting, and two orders whose signal validity ends a minute after seeding: one lapses and one expires. bin/e2e runs it on the e2e database after the browser-test operator account. The signal validity of every
+ * submitting, two orders whose signal validity ends a minute after seeding: one lapses and one expires, an order that
+ * the operator cancels while it is open, so that it stays cancelling, and one that the simulated broker cancels on its
+ * own. bin/e2e runs it on the e2e database after the browser-test operator account. The signal validity of every
  * other order ends long after a test run, in the order of the mockup. The e2e environment has no open trading session,
  * so the approved DEMO_A order waits for one, and the seeder submits the orders that reach the simulated broker
  * through an open calendar of its own.
@@ -145,6 +148,28 @@ final class BrowserTestOrderSeeder extends Seeder
 
     private const string SUBMITTING_LIMIT_PRICE = '16.58';
 
+    /**
+     * The trade signal of the cancelling DEMO_E order in orders.html, whose limit price the operator changes to 14.05
+     * EUR, for 14 units. The simulated broker fills 5 units of every order for DEMO_E at its first step, and the
+     * operator then cancels the order while it is open.
+     *
+     * @var array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}
+     */
+    private const array OPERATOR_CANCELLED_TRADE_SIGNAL = ['symbol' => 'DEMO_E', 'confidence' => '0.59', 'horizon' => ['sessions' => 5], 'expectedMove' => null, 'referencePrice' => '14.00', 'validFor' => '+1 day 30 minutes'];
+
+    private const string OPERATOR_CANCELLED_LIMIT_PRICE = '14.05';
+
+    /**
+     * The trade signal of the cancelled DEMO_E order in orders.html, whose limit price the operator changes to 14.20
+     * EUR, for 14 units. The simulated broker fills 5 units of every order for DEMO_E at its first step and cancels
+     * the remainder on its own at its second.
+     *
+     * @var array{symbol: string, confidence: string, horizon: array{sessions: int}, expectedMove: null, referencePrice: string, validFor: string}
+     */
+    private const array BROKER_CANCELLED_TRADE_SIGNAL = ['symbol' => 'DEMO_E', 'confidence' => '0.56', 'horizon' => ['sessions' => 5], 'expectedMove' => null, 'referencePrice' => '14.15', 'validFor' => '+2 days'];
+
+    private const string BROKER_CANCELLED_LIMIT_PRICE = '14.20';
+
     /** The time after seeding at which the seeder lets the signal validity of the lapsed and expired orders end. */
     private const string SIGNAL_VALIDITY_ENDS_AFTER = '+1 minute';
 
@@ -195,18 +220,23 @@ final class BrowserTestOrderSeeder extends Seeder
         $rejectedOrderId = $this->approvedOrderOf(self::REJECTED_TRADE_SIGNAL, self::REJECTED_LIMIT_PRICE, $operatorId, $seededAt);
         $partlyFilledOrderId = $this->approvedOrderOf(self::PARTLY_FILLED_TRADE_SIGNAL, self::PARTLY_FILLED_LIMIT_PRICE, $operatorId, $seededAt);
         $submittingOrderId = $this->approvedOrderOf(self::SUBMITTING_TRADE_SIGNAL, self::SUBMITTING_LIMIT_PRICE, $operatorId, $seededAt);
+        $operatorCancelledOrderId = $this->approvedOrderOf(self::OPERATOR_CANCELLED_TRADE_SIGNAL, self::OPERATOR_CANCELLED_LIMIT_PRICE, $operatorId, $seededAt);
         // Neither a queue worker nor the scheduler runs in the e2e environment, so the submissions, one run of the
         // simulated broker's step, and the recording of the signal outcomes run here.
-        $this->submitDuringAnOpenTradingSession([$filledOrderId, $rejectedOrderId, $partlyFilledOrderId, $submittingOrderId], $container);
+        $this->submitDuringAnOpenTradingSession([$filledOrderId, $rejectedOrderId, $partlyFilledOrderId, $submittingOrderId, $operatorCancelledOrderId], $container);
         $this->simulatedBrokerStep->advance();
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($filledOrderId));
         $this->commandBus->dispatch(new RecordSignalOutcomeCommand($rejectedOrderId));
+        // The cancellation request stays queued, and no later step of the simulated broker reaches the order, which
+        // its second step would otherwise cancel on its own; so the order stays cancelling.
+        $this->commandBus->dispatch(new CancelOrderCommand($operatorCancelledOrderId->toString(), $operatorId));
     }
 
     /**
-     * Seeds the lapsed DEMO_A order, the expired DEMO_B order, and the open DEMO_C order. Neither a queue worker nor the
-     * scheduler runs in the e2e environment, so the seeder submits the DEMO_B and DEMO_C orders, runs two steps of the
-     * simulated broker, raises the time event "signal validity ends" once the signal validity of the DEMO_A and DEMO_B
+     * Seeds the lapsed DEMO_A order, the expired DEMO_B order, the open DEMO_C order, and the DEMO_E order that the
+     * simulated broker cancels on its own. Neither a queue worker nor the scheduler runs in the e2e environment, so the
+     * seeder submits the DEMO_B, DEMO_C, and DEMO_E orders, runs two steps of the simulated broker, records the signal
+     * outcome of the DEMO_E order, raises the time event "signal validity ends" once the signal validity of the DEMO_A and DEMO_B
      * orders has ended, runs the step that confirms the cancellation, and records the signal outcomes. The end of
      * signal validity is the only time that the seeder moves forward, through a clock of its own, which it then removes.
      */
@@ -215,9 +245,11 @@ final class BrowserTestOrderSeeder extends Seeder
         $lapsedOrderId = new OrderId($this->orderOf(self::LAPSED_TRADE_SIGNAL, $seededAt));
         $expiredOrderId = $this->approvedOrderOf(self::EXPIRED_TRADE_SIGNAL, self::EXPIRED_LIMIT_PRICE, $operatorId, $seededAt);
         $unfilledOrderId = $this->approvedOrderOf(self::UNFILLED_TRADE_SIGNAL, self::UNFILLED_LIMIT_PRICE, $operatorId, $seededAt);
-        $this->submitDuringAnOpenTradingSession([$expiredOrderId, $unfilledOrderId], $container);
+        $brokerCancelledOrderId = $this->approvedOrderOf(self::BROKER_CANCELLED_TRADE_SIGNAL, self::BROKER_CANCELLED_LIMIT_PRICE, $operatorId, $seededAt);
+        $this->submitDuringAnOpenTradingSession([$expiredOrderId, $unfilledOrderId, $brokerCancelledOrderId], $container);
         $this->simulatedBrokerStep->advance();
         $this->simulatedBrokerStep->advance();
+        $this->commandBus->dispatch(new RecordSignalOutcomeCommand($brokerCancelledOrderId));
 
         $signalValidityEnded = $seededAt->modify(self::SIGNAL_VALIDITY_ENDS_AFTER);
         // A clock of its own that stands still at that time; the application's clock is not changed.
