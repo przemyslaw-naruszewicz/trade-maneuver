@@ -12,6 +12,7 @@ use TradeManeuver\Trading\Application\Port\BrokerGatewayInterface;
 use TradeManeuver\Trading\Application\Port\CommandBusInterface;
 use TradeManeuver\Trading\Application\Port\Exception\BrokerUnavailableException;
 use TradeManeuver\Trading\Domain\Order\Repository\Exception\OrderChangedConcurrentlyException;
+use TradeManeuver\Trading\Domain\Order\ValueObject\ClientOrderId;
 use TradeManeuver\Trading\Domain\Order\ValueObject\OrderId;
 
 /**
@@ -49,14 +50,22 @@ final readonly class SignalValidityEndOrchestrator
 
             return;
         }
-        if ($cancellation === null) {
-            return;
+        if ($cancellation !== null) {
+            $this->requestCancellation($cancellation);
         }
+    }
+
+    /**
+     * Requests the cancellation of a cancelling order at the broker. A request the broker does not confirm leaves the
+     * order cancelling, and a later run requests its cancellation again.
+     */
+    public function requestCancellation(ClientOrderId $cancellation): void
+    {
         try {
             $this->brokerGateway->cancelOrder($cancellation);
         } catch (BrokerUnavailableException $unconfirmed) {
             $this->logger->error('The broker did not confirm the request to cancel an order. The order stays cancelling, and the next run of the time event "signal validity ends" requests its cancellation again.', [
-                'orderId' => $orderId->toString(),
+                'orderId' => $cancellation->orderId()->toString(),
                 'clientOrderId' => $cancellation->toString(),
                 'exception' => $unconfirmed,
             ]);

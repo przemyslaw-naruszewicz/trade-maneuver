@@ -146,29 +146,34 @@ final class OrderCancellationTest extends TestCase
      */
     private function orderThatIs(string $status): string
     {
-        if (in_array($status, ['awaiting_approval', 'refused_by_operator', 'lapsed'], true)) {
-            $this->addOrder('DEMO_A', self::VALID_UNTIL, '68.00');
-            $orderId = $this->orderIdOf('DEMO_A');
-            match ($status) {
-                'refused_by_operator' => $this->refuseOrderOf('DEMO_A'),
-                'lapsed' => $this->endSignalValidity(),
-                default => null,
-            };
-        } elseif ($status === 'submitting' || $status === 'rejected') {
-            $status === 'submitting' ? $this->brokerGateway->loseNextSubmissionResponses(1) : $this->brokerGateway->rejectOrders('DEMO_A');
-            $this->addOrder('DEMO_A', self::VALID_UNTIL, '68.00');
-            $orderId = $this->orderIdOf('DEMO_A');
-            $this->approveOrderOf('DEMO_A');
-            $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
-        } else {
-            $status === 'filled' && $this->brokerGateway->fillCompletely('DEMO_A');
-            $orderId = $this->openOrderOf('DEMO_A');
-            $status === 'filled' ? $this->brokerGateway->deliverFills($this->commandBus()) : $this->endSignalValidity();
-        }
+        $this->addOrder('DEMO_A', self::VALID_UNTIL, '68.00');
+        $orderId = $this->orderIdOf('DEMO_A');
+        match ($status) {
+            'refused_by_operator' => $this->refuseOrderOf('DEMO_A'),
+            'lapsed' => $this->endSignalValidity(),
+            'submitting' => $this->submitWith(fn () => $this->brokerGateway->loseNextSubmissionResponses(1), $orderId),
+            'rejected' => $this->submitWith(fn () => $this->brokerGateway->rejectOrders('DEMO_A'), $orderId),
+            'filled' => $this->submitWith(fn () => $this->brokerGateway->fillCompletely('DEMO_A'), $orderId, fn () => $this->brokerGateway->deliverFills($this->commandBus())),
+            'cancelling' => $this->submitWith(fn () => null, $orderId, fn () => $this->endSignalValidity()),
+            default => null,
+        };
         DB::table('jobs')->delete();
         $this->assertSame($status, $this->statusOf($orderId));
 
         return $orderId;
+    }
+
+    /**
+     * Scripts the broker, approves the order, submits it, and then lets the broker or the clock act on it.
+     */
+    private function submitWith(callable $scriptTheBroker, string $orderId, ?callable $afterwards = null): void
+    {
+        $scriptTheBroker();
+        $this->approveOrderOf('DEMO_A');
+        $this->app->make(OrderSubmissionOrchestrator::class)->submit(new OrderId($orderId));
+        if ($afterwards !== null) {
+            $afterwards();
+        }
     }
 
     private function endSignalValidity(): void

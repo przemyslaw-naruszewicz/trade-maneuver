@@ -76,6 +76,7 @@ use TradeManeuver\Trading\Application\Port\CommandInterface;
 use TradeManeuver\Trading\Application\Port\DomainEventBusInterface;
 use TradeManeuver\Trading\Application\Port\InboxInterface;
 use TradeManeuver\Trading\Application\Port\IntegrationEventPublisherInterface;
+use TradeManeuver\Trading\Application\Port\OrderCancellationRequestQueueInterface;
 use TradeManeuver\Trading\Application\Port\OrderSubmissionQueueInterface;
 use TradeManeuver\Trading\Application\Port\PasswordHasherInterface;
 use TradeManeuver\Trading\Application\Port\SignalOutcomeRecordingQueueInterface;
@@ -136,6 +137,7 @@ use TradeManeuver\Trading\Infrastructure\InvestmentConfiguration\InvestmentConfi
 use TradeManeuver\Trading\Infrastructure\Messaging\CommandTransactionMiddleware;
 use TradeManeuver\Trading\Infrastructure\Messaging\Inbox\PostgresInbox;
 use TradeManeuver\Trading\Infrastructure\Messaging\InMemoryDomainEventRecorder;
+use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedOrderCancellationRequest;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedOrderSubmission;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedSignalOutcomeRecording;
 use TradeManeuver\Trading\Infrastructure\Messaging\Jobs\QueuedTradeSignalEvaluation;
@@ -289,6 +291,7 @@ final class TradingServiceProvider extends ServiceProvider
         $this->app->bind(TradeSignalEvaluationQueueInterface::class, QueuedTradeSignalEvaluation::class);
         $this->app->bind(SignalOutcomeRecordingQueueInterface::class, QueuedSignalOutcomeRecording::class);
         $this->app->bind(OrderSubmissionQueueInterface::class, QueuedOrderSubmission::class);
+        $this->app->bind(OrderCancellationRequestQueueInterface::class, QueuedOrderCancellationRequest::class);
         $this->app->bind(
             TradeSignalEvaluationStoreInterface::class,
             fn ($app): TradeSignalEvaluationStore => new TradeSignalEvaluationStore($app->make(ConnectionInterface::class)),
