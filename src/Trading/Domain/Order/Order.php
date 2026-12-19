@@ -492,11 +492,27 @@ final class Order
     }
 
     /**
-     * Records a cancellation that the broker made on its own.
+     * Records a cancellation that the broker made on its own, outside Trade Maneuver, with the quantity it executed for
+     * the order in all. An open order ends as cancelled and records `OrderCancelled`. A cancelling order ends as its
+     * cancellation reason decides, as when the broker confirms the cancellation Trade Maneuver requested. The executed
+     * quantity is the larger of the one reported and the one already recorded, and when the broker executed the entire
+     * quantity, the order ends as filled instead and records `OrderFilled`. A report for an order that already ended
+     * after the broker accepted it, such as one reported again, changes nothing.
+     *
+     * @return bool whether the report changed the order
+     *
+     * @throws InvalidOrderValueException when the executed quantity exceeds the order quantity
+     * @throws InvalidOrderTransitionException when the order is neither open nor cancelling and the broker never held it
      */
     public function recordCancellationByBroker(ExecutedQuantity $executedQuantity, DateTimeImmutable $cancelledAt, DomainEventRecorderInterface $recorder): bool
     {
-        return false;
+        if ($this->brokerOrderId !== null && $this->hasEnded()) {
+            return false;
+        }
+        $brokerOrderId = $this->brokerOrderIdWhile([OrderStatus::Open, OrderStatus::Cancelling], 'an open or cancelling order can be cancelled by the broker');
+        $this->endAfterCancellation($brokerOrderId, $executedQuantity, $cancelledAt, $recorder);
+
+        return true;
     }
 
     /**
